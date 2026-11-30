@@ -1,5 +1,7 @@
 # Voidless for coding agents
 
+[![voidless-03/voidless-mcp MCP server](https://glama.ai/mcp/servers/voidless-03/voidless-mcp/badges/score.svg)](https://glama.ai/mcp/servers/voidless-03/voidless-mcp)
+
 Art, animation, sound effects and music for your game, made from Claude Code, Cursor, Codex or any
 MCP client:
 
@@ -36,6 +38,12 @@ tool's description lists its cost.
 ```
 
 The first tool call opens a browser to sign in to Voidless. No API key needed.
+
+Or install the skills in any agent (Claude Code, Cursor, Codex, etc.) via [skills.sh](https://skills.sh/voidless-03/voidless-mcp):
+
+```sh
+npx skills add voidless-03/voidless-mcp
+```
 
 Then ask for what you need:
 
