@@ -141,31 +141,6 @@ export function tilesetText(tileset) {
     "Slice it on that grid.";
 }
 
-/**
- * get_asset's card rig line: which rotation sets card_animate has joints for (later moves are free), and
- * whether the owner fixed a rig in the editor (moved joints, painted zones, extra parts such as a tail),
- * which every card_animate move on that set uses. null when the asset has no card rig.
- */
-export function cardRigText(meta = {}, frames = []) {
-  const rigs = meta && meta.card_rig && typeof meta.card_rig === "object" ? meta.card_rig : null;
-  if (!rigs) return null;
-  const lines = [];
-  for (const [key, rig] of Object.entries(rigs)) {
-    const set = (frames || []).find((f) => String(f.type || "").startsWith("rotations") && Array.isArray(f.images) && f.images[0] === key);
-    const edit = rig && typeof rig === "object" ? rig.edit : null;
-    const views = edit && edit.views ? Object.entries(edit.views) : [];
-    const moved = views.reduce((n, [, v]) => n + Object.keys((v && v.joints) || {}).length, 0);
-    const painted = views.filter(([, v]) => v && v.zones).map(([f]) => f);
-    const parts = ((edit && edit.parts) || []).map((p) => p.label || p.name);
-    const fixes = [moved ? `${moved} joint${moved === 1 ? "" : "s"} moved` : null,
-      painted.length ? `zones painted on ${painted.join(", ")}` : null,
-      parts.length ? `extra parts: ${parts.join(", ")}` : null].filter(Boolean);
-    lines.push(`Card rig on rotation set ${set ? `frame ${set.id}` : key}: card_animate moves are free` +
-      (fixes.length ? `; custom rig from the editor (${fixes.join("; ")}), used by every move` : ""));
-  }
-  return lines.join("\n") || null;
-}
-
 // The pixel-art sizes, as everywhere else in Voidless (strapi helpers/pixel PIXEL_SIZES). 48, 96, 192
 // and 384 sit between the classic 32/64/128/256.
 export const PIXEL_SIZES = [32, 48, 64, 96, 128, 192, 256, 384];
@@ -195,6 +170,19 @@ export const PALETTE_SPELLINGS = {
 export const PALETTE_IDS = ["none", ...NAMED_PALETTES, ...MOOD_PALETTES];
 /** The id a palette value means ("pico-8" -> "pico8"); ids and anything else as they are. */
 export const paletteIdOf = (v) => PALETTE_SPELLINGS[String(v ?? "").toLowerCase()] ?? v;
+/**
+ * generate_image's referenceImage as model free's picture (Dec 1 2026): raw base64 gets the data: prefix its bytes say
+ * (PNG, JPEG, WebP or GIF); an https URL or a data: URI is passed on as it is; anything else, or nothing, is null.
+ */
+function pictureOf(v) {
+  const s = String(v || "").trim();
+  if (!s) return null;
+  if (/^(https:\/\/|data:image\/)/i.test(s)) return s;
+  const b = s.replace(/\s+/g, "");
+  const mime = b.startsWith("iVBORw0KGgo") ? "image/png" : b.startsWith("/9j/") ? "image/jpeg" : b.startsWith("UklGR") ? "image/webp" : b.startsWith("R0lGOD") ? "image/gif" : null;
+  return mime && /^[A-Za-z0-9+/]+={0,2}$/.test(b) ? `data:${mime};base64,${b}` : null;
+}
+
 const paletteEnum = () => z.enum([...PALETTE_IDS, ...Object.keys(PALETTE_SPELLINGS)]);
 const PALETTE_TEXT =
   "Named palettes (fixed colours, the same as Voidless Monarch's): pico8, gameboy, nes, endesga32, endesga64, sweetie16, " +
@@ -212,7 +200,7 @@ export const FREE_KINDS = ["items", "character", "props", "animals", "tiles", "c
   "creatures3d"];
 export const freeOptions = z
   .object({
-    kind: z.enum(FREE_KINDS).optional().describe("What to draw: items (icons and loot), character (an RPG character with directions and animations), props (everything else in a game world: barrels, furniture, dungeon and sci-fi objects, trees, plants and rocks) animals (four-legged animals, from a mouse to a dragon, with directions and animations), creatures (every other enemy and living thing: slimes, bats, birds, insects, snakes, crawlers, fish, plant monsters, constructs, elementals and bosses, with directions and animations) or tiles (a tileset: top-down terrain, floors, liquids and walls with an autotile set, or a side-view platformer ground set with its level pieces; also what type 'tileset' draws), effects (animated strips: projectiles, impacts and explosions, fire, smoke, weather, status marks), ui (HUD parts, panels, buttons, input prompts, or a whole kit), buildings (large structures: houses, shops, farm buildings, churches, castles and towers, fantasy places, lighthouses, big tents, modern and sci-fi buildings, bridges and gates) vehicles (carts, cars, trucks, a tank, trains, boats and ships, planes, a helicopter, spaceships, a flying carpet, with directions and idle, move and destroyed animations), backgrounds (a layered parallax background that scrolls: day, sunset, night, dusk forest, snowy mountains, alien world, desert), planets (a rotating planet, gas giant, star or asteroid, with rings and clouds) or liquids (a seamless looping animated water, lava, acid or waterfall tile); or, in 3D (Voidless Monarch 3D, see mode), items3d (a voxel weapon, gun, hat, crown, helmet, armour, boots, tool, torch, key, book, potion, bag, coin, gem, food…), props3d (furniture, a crate, chest, barrel, sign, fence, lamp post, campfire, statue, gravestone, well, fountain, a tree, palm, bush, flower, mushroom, rock, crystal, cactus…), buildings3d (a house, shop, tavern, tower, castle, windmill, tent, hut, barn, church, lighthouse, bridge, wall, gate) or vehicles3d (a car, truck, bus, tank, bike, train, wagon, plane, helicopter, boat, ship, spaceship, tractor), each as a GLB and a sprite stack, or character3d, animals3d and creatures3d (a rigged voxel knight, wizard, dwarf, goblin… or horse, lion, elephant, dragon… or parrot, owl, snake, shark, spider, slime, ghost…: a skinned, animated GLB and a sprite stack per frame). Every sprite (character, animals, creatures, vehicles, a single item, prop or building, an effect) comes out on a 128x128 canvas, never scaled up: what stands has its lowest pixel on row 112 and is centred across, items and effects are centred, a clear margin of 8 px stays round it (16 on 256), and what does not fit with that margin uses 256x256 (ground row 224) or 512x512 by the same rules; every frame of every animation and direction is on the same canvas at the same place. Animals, creatures, vehicles, props and buildings are drawn at one true scale with the 51 px (1.8 m) character, about 28 px a metre: a cat 14 px (smallest things 12), a wolf 23, a horse 68, an elephant 90, a barrel 28, a car 127 px long, a cottage 170 tall; vehicles stop at 160 px and props and buildings at 416 (a galleon, a castle are smaller than real). Items are icons at their own 16 to 32 px. Tiles, backgrounds, planets, liquids, UI parts and packed sheets of many items, props or buildings keep their own sizes. Default: from type and the prompt"),
+    kind: z.enum(FREE_KINDS).optional().describe("What to draw: items (icons and loot), character (an RPG character with directions and animations; every frame is one square cell of 16, 32, 64 or 128 px, the smallest that holds that character's biggest pose, the feet on one row reported as feetRow, and each direction's figure centred on its own frames with its feet column reported in anchors (a game lines directions up on a turn by it; the .tres pads each frame so a centred AnimatedSprite2D does that by itself): a short plain 24 px villager 32, most with their full jump 64), props (everything else in a game world: barrels, furniture, dungeon and sci-fi objects, trees, plants and rocks) animals (four-legged animals, from a mouse to a dragon, with directions and animations), creatures (every other enemy and living thing: slimes, bats, birds, insects, snakes, crawlers, fish, plant monsters, constructs, elementals and bosses, with directions and animations) or tiles (a tileset: top-down terrain, floors, liquids and walls with an autotile set, or a side-view platformer ground set with its level pieces; also what type 'tileset' draws), effects (animated strips: projectiles, impacts and explosions, fire, smoke, weather, status marks), ui (HUD parts, panels, buttons, input prompts, or a whole kit), buildings (large structures: houses, shops, farm buildings, churches, castles and towers, fantasy places, lighthouses, big tents, modern and sci-fi buildings, bridges and gates) vehicles (carts, cars, trucks, a tank, trains, boats and ships, planes, a helicopter, spaceships, a flying carpet, with directions and idle, move and destroyed animations), backgrounds (a layered parallax background that scrolls: day, sunset, night, dusk forest, snowy mountains, alien world, desert), planets (a rotating planet, gas giant, star or asteroid, with rings and clouds) or liquids (a seamless looping animated water, lava, acid or waterfall tile); or, in 3D (Voidless Monarch 3D, see mode), items3d (a voxel weapon, gun, hat, crown, helmet, armour, boots, tool, torch, key, book, potion, bag, coin, gem, food…), props3d (furniture, a crate, chest, barrel, sign, fence, lamp post, campfire, statue, gravestone, well, fountain, a tree, palm, bush, flower, mushroom, rock, crystal, cactus…), buildings3d (a house, shop, tavern, tower, castle, windmill, tent, hut, barn, church, lighthouse, bridge, wall, gate) or vehicles3d (a car, truck, bus, tank, bike, train, wagon, plane, helicopter, boat, ship, spaceship, tractor), each as a GLB and a sprite stack, or character3d, animals3d and creatures3d (a rigged voxel knight, wizard, dwarf, goblin… or horse, lion, elephant, dragon… or parrot, owl, snake, shark, spider, slime, ghost…: a skinned, animated GLB and a sprite stack per frame). Every sprite (character, animals, creatures, vehicles, a single item, prop or building, an effect) comes out on a 128x128 canvas, never scaled up: what stands has its lowest pixel on row 112 and is centred across, items and effects are centred, a clear margin of 8 px stays round it (16 on 256), and what does not fit with that margin uses 256x256 (ground row 224) or 512x512 by the same rules; every frame of every animation and direction is on the same canvas at the same place. Animals, creatures, vehicles, props and buildings are drawn at one true scale with the 51 px (1.8 m) character, about 28 px a metre: a cat 14 px (smallest things 12), a wolf 23, a horse 68, an elephant 90, a barrel 28, a car 127 px long, a cottage 170 tall; vehicles stop at 160 px and props and buildings at 416 (a galleon, a castle are smaller than real). Items are icons at their own 16 to 32 px. Tiles, backgrounds, planets, liquids, UI parts and packed sheets of many items, props or buildings keep their own sizes. Default: from type and the prompt"),
     mode: z.enum(["2d", "3d"]).optional().describe("Voidless Monarch 3D: '3d' makes a voxel model, handed out as a GLB and a sprite stack (a slice strip and an 8, 16 or 32-direction sheet; the first image is a turntable GIF of the stack, 32 angles at camera 0.7) for fake-3D top-down games: items3d, props3d, buildings3d and vehicles3d (options object, variant (its shape: wizard|top-hat|cowboy… for a hat, katana|rapier… for a sword, pirate|viking|steam for a ship), color, color2, material (items: iron, steel, gold, silver, bronze, wood, stone, bone, crystal, obsidian, leather, cloth, glass; buildings: plaster, wood, log, stone, brick, sandstone), roof_color, wood, metal, leaves, size small|medium|large, directions, squash, step; a thing not made yet gets the closest, and the reply says so) and character3d (a rigged humanoid: archetype, skin, hair, hairColor, headwear, headwearColor, top, topColor, legsColor, cape, capeColor, held, offhand, build (slim, average, broad, child, tall, stocky, huge), beard, ears; 39 classes from knight and wizard to blacksmith, cowboy, astronaut, elf, dwarf, goblin, orc, troll, vampire, demon and golem; a skinned GLB with idle, walk, run and attack, and a sprite stack per frame), animals3d (54 four-legged species, dogs and cats to elephants, crocodiles, frogs, a unicorn, a dragon: species or group, color, color2, pattern, saddle, armor, wings, mane, horns, size; idle, walk and run, a hopper's hop, a winged one's fly) and creatures3d (birds: chicken, duck, crow, owl, parrot, eagle, seagull, penguin, flamingo, peacock, phoenix…; a bat, fish and sharks, snakes, worms and eels, spiders, crabs and scorpions, slimes, a ghost, a flying eye, a mimic: species or group, color, color2, pattern, size small|medium|large|giant; each its own clips: fly and glide, swim, slither, bounce, float…). A thing or creature not made yet gets the closest one, and the reply says so. '2d' keeps it pixel art. Default: from the prompt ('a 3D red car', 'stacked crate', 'voxel house' are 3D)"),
     seed: z.number().int().min(0).optional().describe("Same seed and options, same result (default: random)"),
     count: z.number().int().min(1).max(256).optional().describe("items, props: how many sprites on the sheet"),
@@ -224,7 +212,7 @@ export const freeOptions = z
     theme: z.enum(["village", "dungeon", "royal", "haunted", "desert", "snow", "scifi", "forest", "swamp", "volcano", "cave", "castle", "town", "beach", "candy", "farm"]).optional().describe("props: the materials, colours and mix of made things (village, dungeon, royal, haunted, desert, snow, scifi); tiles: the biome or setting (forest, desert, snow, swamp, volcano, cave, dungeon, castle, town, beach, scifi, candy, haunted, farm)"),
     lit: z.boolean().optional().describe("props: fires, lamps and screens lit or out (default: the seed decides)"),
     open: z.boolean().optional().describe("props: chests, doors and coffins open or closed (default: the seed decides)"),
-    species: z.string().optional().describe("character: human, elf, dwarf, goblin, orc, skeleton, zombie, wolf, cat, lizard, demon, mushroom, robot, ghost, vampire, fairy, angel, slime, bear, fox, rabbit, bird, frog, pig, minotaur, treant, golem, alien, snowman, scarecrow, pumpkin, mummy, imp, ogre, gnome, halfling, fish, insect"),
+    species: z.string().optional().describe("character: human, elf, dwarf, goblin, orc, ogre, troll, skeleton, zombie, mummy, lich, vampire, mushroom (red, brown, blue or purple cap: skin), animal folk on two legs (wolf, dog, cat, fox, rabbit, bear, pig, cow, goat, lion, monkey, elephant, ratfolk, lizard, frog, turtle, owl, duck, bird = birdfolk), minotaur, kobold, dragonborn, demon, imp, gargoyle, satyr, yeti, cyclops, octopus (mind flayer), robot, ghost, fairy, angel, slime, treant, golem, alien, snowman, scarecrow, pumpkin, gnome, halfling, fish, insect, harpy, mermaid, naga (hooded, scaled serpent tail), lamia (smooth serpent tail), centaur, arachne (spider body), wisp (a floating flame), djinn, giant, elementals (fire-elemental, water-elemental, earth-elemental, air-elemental), shadow, plant, clockwork, wraith, banshee"),
     color: z.string().optional().describe("items: a colour for every item's main part (red, crimson, teal, navy, brown, gold, silver... or a hex; secondary_color takes the same for the hilt, trim or bottle); props: the thing itself (a red door; the leaves, petals, caps, crystals or stone of a tree, plant or rock), a colour name or a hex"),
     trunk_color: z.string().optional().describe("props: the trunk, bark or stem of a tree or plant, a colour name or a hex"),
     fruit_color: z.string().optional().describe("props: the fruit, berries or flowers of a bush or tree, a colour name or a hex"),
@@ -237,7 +225,7 @@ export const freeOptions = z
     palette: z.union([z.array(z.string()), z.string()]).optional().describe("Draw only in these colours, 2D and 3D: a named palette (pico8, gameboy, nes, endesga32, endesga64, sweetie16, resurrect64, aap64, apollo, pear36, lospec500, steamlords, oil6, twilight5, islandjoy16, fantasy24, zughy32, cga, c64, zxspectrum, 1bit) or hex codes (a list, or one string like \"#1a1c2c #5d275d #b13e53\"); 2 to 64. Every pixel, outline included, is one of its colours. A palette named in the prompt (\"pico-8 knight\") or hex codes there work too"),
     outline: z.union([z.string(), z.boolean()]).optional().describe("colored (default), none, black, white or a hex colour; 3D: true for a dark outline round the stack"),
     heldColor: z.string().optional().describe("character: what the held item is made of: steel, gold, red, blue, green, purple, black, white, bone, wood or a hex colour"),
-    size: z.union([z.number().int(), z.enum(["small", "medium", "large", "giant"])]).optional().describe("3D: small, medium, large or giant. Sprite px: items 16, 24 or 32; props 16, 32, 48 or 64 (a step of a third from 32 around its true size: 16 x0.75, 48 x1.33, 64 x1.78); tiles 16, 24, 32 or 48; platformer character 48 (the compact body) or 64 (the long-legged one; both on the 128 px canvas) (default: generate_image's size when it is one of these)"),
+    size: z.union([z.number().int(), z.enum(["small", "medium", "large", "giant"])]).optional().describe("3D: small, medium, large or giant. Sprite px: items 16, 24 or 32; props 16, 32, 48 or 64 (a step of a third from 32 around its true size: 16 x0.75, 48 x1.33, 64 x1.78); tiles 16, 24, 32 or 48; platformer character 24 or 32 (default: generate_image's size when it is one of these)"),
     scale: z.number().int().min(1).max(8).optional().describe("Scale the returned images up, nearest neighbour (default 1)"),
     save: z.boolean().optional().describe("Also save the result to the library (free, private)"),
     morph: z.record(z.any()).optional().describe(
@@ -390,7 +378,7 @@ const GALLERY_TOOLS = [
   "flip_left_side", "generate_video", "generate_sfx", "generate_music", "generate_3d_model", "get_asset",
   "list_assets", "extract_parts", "pixelate_image", "extend_video", "clean_up_sprite", "check_generation",
   "render_3d_sprites", "upload_3d_model", "resize_sprite", "match_palette", "generate_asset_set", "add_to_asset_set",
-  "reprocess_animation", "card_animate", "list_styles",
+  "reprocess_animation", "list_styles",
 ];
 const GALLERY_HTML = readFileSync(new URL("./gallery.html", import.meta.url), "utf8");
 
@@ -403,7 +391,7 @@ const LONG_PATHS = new Set([
   "/generate/image", "/generate/image-edit", "/generate/bbox-edit", "/generate/image-rotations", "/generate/image-parts",
   "/generate/image-animation", "/generate/multi-animation", "/generate/video", "/generate/video-extend",
   "/generate/sfx", "/generate/music", "/generate/3d-model", "/generate/model-rig", "/generate/model-animation",
-  "/generate/model-sprites", "/generate/asset-set", "/generate/card-animate",
+  "/generate/model-sprites", "/generate/asset-set",
   // Free, but a character with many clips takes minutes to resize.
   "/generate/resize", "/generate/match-palette",
 ]);
@@ -411,10 +399,6 @@ const LONG_PATHS = new Set([
 // at ~60 s), and a call that times out on the client side never shows the job key below, so the
 // assistant can't fetch the result and may pay for a second one. Reply with the job well inside that.
 const WAIT_MS = Number(process.env.VOIDLESS_WAIT_MS) || 45_000;
-// card_animate (the "3D move" card rig) is hidden since Nov 17 2026: too broken in places for users. The tool is
-// listed only with CARD_RIG_ENABLED=1 (or "true") on this server; Strapi refuses its route too unless its own
-// CARD_RIG_ENABLED is on. Clips it made stay on assets and are listed as any animation.
-const cardRigOn = () => /^(1|true)$/i.test(String(process.env.CARD_RIG_ENABLED ?? "0").trim());
 // render_3d_sprites (3D model → 2D sprites on the server) is hidden since Nov 22 2026: the app's browser pixel pass
 // looks better than the server render, and the app saves only that. Listed only with MODEL_SPRITES_ENABLED=1 (or
 // "true") on this server; Strapi's /generate/model-sprites route still works. Other tools' texts name it only then.
@@ -910,22 +894,6 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     return withGallery({ content }, made.flatMap((f) => frameItems(f, data.assetId)), "3D sprites");
   }
 
-  async function cardResult(data, id) {
-    const p = data.plan || {};
-    if (!Array.isArray(data.frames)) {
-      return { content: [{ type: "text", text:
-        `Card animate "${p.move}" on rotation set ${p.rotation}: joints ${p.joints === "kept" ? "already placed (free)" : "placed now"}, ` +
-        `cost ${p.cost} credits.` }] };
-    }
-    const out = await framesResult(data, id, `"${p.move}" (card animation, 8 facings)`);
-    if ((data.hand_swaps || []).length) {
-      out.content.push({ type: "text", text:
-        `Note: the rotation set holds the prop in the other hand in ${data.hand_swaps.join(", ")}; those facings ` +
-        "(and their mirrored left twins) show it that way." });
-    }
-    return out;
-  }
-
   async function resizeResult(data, id) {
     const asset = data.asset || {};
     const md = asset.meta_data || {};
@@ -979,7 +947,6 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "/generate/model-animation": (d, id) => modelAnimationResult(d, id),
     "/generate/model-sprites": (d, id) => spritesResult(d, id),
     "/generate/asset-set": (d) => assetSetResult(d, "Asset set"),
-    "/generate/card-animate": (d, id) => cardResult(d, id),
     "/generate/resize": (d, id) => resizeResult(d, id),
     "/generate/match-palette": (d) => matchResult(d),
   };
@@ -1312,7 +1279,6 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         a.file ? `Base image: ${a.file}` : null,
         tilesetText(meta.tileset),
         meta.rigged_file || meta.rigged_glb ? modelAnimationsText(meta.animations) : null,
-        cardRigOn() ? cardRigText(meta, frames) : null,
         Array.isArray(meta.video_extensions) && meta.video_extensions.length
           ? `Video extensions: ${meta.video_extensions.map((v) => v.file).join(", ")}`
           : null,
@@ -1484,7 +1450,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       size: sizeSchema(...MONARCH_ONLY_SIZES, ...PIXEL_SIZES, TILESET_SHEET_SIZE, 512, 768, 1024, 2048, "4k")
         .default(512)
         .describe(
-          "Output px. With model 'free' (Voidless Monarch), 16, 24, 32, 48 or 64 is the level of detail for every 2D kind (a character up to 48: its 64 is drawn at 48): drawn at that size, more detail the bigger (16 and 24 are model 'free' only). " +
+          "Output px. With model 'free' (Voidless Monarch), 16, 24, 32, 48 or 64 is the level of detail for every 2D kind (a character 16, 24 or 32: a 48 or a 64 is drawn at 32): drawn at that size, more detail the bigger (16 and 24 are model 'free' only). " +
             "32, 48, 64, 96, 128, 192, 256 and 384 give pixel art; 512 for every other style; 768 for a sharper smooth sprite (drawn at 1024, stored at 768); 1024 for high-res (Voidless+ only, as are 2048 and '4k'). " +
             "144 is ONLY for type 'tileset' with tilesetKind 'platformer' (the side-view 3x3 sheet): nine 48 px pixel-art tiles (96 gives 32 px tiles, 192 gives 64 px). 2048 and '4k' are " +
             "ASSET-SHEET sizes, only for type 'artwork' with model 'gpt-image-2.6' in a smooth (not pixel) style: 2048 = " +
@@ -1541,7 +1507,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         .default("graphic")
         .describe("type 'ui' only: 'graphic' = button/panel/HUD piece, 'title' = game-title wordmark spelling the prompt, 'text' = plain label spelling the prompt"),
       seed: z.number().int().min(0).default(0).describe("RNG seed (0 = random)"),
-      referenceImage: z.string().default("").describe("Voidless+ only. Optional raw base64 image (no data: prefix) to base the result on"),
+      referenceImage: z.string().default("").describe("Voidless+ only. Optional raw base64 image (no data: prefix) to base the result on. With model 'free' (any plan, 0 credits): a picture Monarch reads and draws its own pixel art or voxel model of (an https URL or data: URI also works there)"),
       styleImage: z
         .string()
         .default("")
@@ -1576,7 +1542,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
               "reached. Check the connection, or use the connector at https://mcp.voidless.dev/mcp."
           );
         }
-        return server.voidlessFreeImage({ prompt: rest.prompt, model: "free", type: rest.type, dimension: rest.dimension, size: rest.size, seed: rest.seed, free });
+        // A reference image with model free (Dec 1 2026): Monarch reads the picture and draws its own version (free for everyone).
+        const image = pictureOf(rest.referenceImage);
+        return server.voidlessFreeImage({ prompt: rest.prompt, model: "free", type: rest.type, dimension: rest.dimension, size: rest.size, seed: rest.seed, ...(image ? { image } : {}), free });
       }
       if (free && Object.keys(free).length) throw new Error("free holds the options of model 'free'. Set model to 'free', or leave free out.");
       if (MONARCH_ONLY_SIZES.includes(rest.size)) {
@@ -2341,8 +2309,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "rig_3d_model",
-    "Add a skeleton to a 3D model so it can be animated: a humanoid, a four-legged animal, or a prop's " +
-      "moving parts (a chest lid, a door, a tree's trunk). Run before animate_3d_model. 30 credits.",
+    "Add a skeleton to a 3D model so it can be animated: a humanoid, a four-legged animal, a winged creature or " +
+      "an arachnid; a rigid prop (a chest, a door, a cart) gets one body bone and moves as one piece. Run before " +
+      "animate_3d_model. 30 credits.",
     {
       id: z.number().int().describe("3D model asset ID"),
     },
@@ -2397,29 +2366,6 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     },
     writeTool("Render 3D sprites"),
     tool(async (args) => spritesResult(await apiPost("/generate/model-sprites", args), args.id))
-  );
-
-  if (cardRigOn()) server.tool(
-    "card_animate",
-    "Animate a character from its 8-way rotation set (rotate_sprite) with a 3D move, as body-part cards: " +
-      "each facing is cut into head, torso, arms and legs and a 3D skeleton moves the pieces, so the character's " +
-      "drawing stays exactly the same in every frame and all 8 directions match. No video model. The first move " +
-      "on a rotation set places the joints (one AI vision call, 15 credits, kept on the asset); every move after " +
-      "that is free. Adds one animation per facing (walk-down, walk-down-right, ...). Best for sides and " +
-      "diagonals; front and back views of a walk read as a step in place. Use planOnly to see the price first.",
-    {
-      id: assetId,
-      move: z.enum(["walk", "run", "idle", "jump", "attack", "punch", "kick", "cast", "wave", "hurt", "death", "dance"])
-        .describe("The 3D move (the same ready-made moves animate_3d_model offers)"),
-      frameId: z.number().int().optional().describe("The rotation set's frame id; omit for the newest"),
-      frames: z.number().int().min(2).max(32).default(16).describe("Frames per facing (default 16)"),
-      planOnly: z.boolean().default(false).describe("Only say what it would do and cost"),
-    },
-    writeTool("Card animate"),
-    tool(async (args) => {
-      const data = await apiPost("/generate/card-animate", args);
-      return cardResult(args.planOnly ? { ...data, frames: undefined } : { ...data, frames: data.frames || [] }, args.id);
-    })
   );
 
   // The inline gallery, and the tools whose results it shows.

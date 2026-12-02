@@ -71,7 +71,8 @@ if (!LOCAL_FREE) try {
     requestInit: { headers: { Authorization: `Bearer ${API_KEY}`, "X-Voidless-Client": `mcp/${VERSION} (stdio)` } },
   }));
   // generate_image's model "free" is drawn by the hosted server too (procedural, no credits).
-  server.voidlessFreeImage = (args) => remote.callTool({ name: "generate_image", arguments: args }, undefined, { timeout: 180_000 });
+  // The remote tool takes model free's picture as referenceImage (Dec 1 2026).
+  server.voidlessFreeImage = ({ image, ...args }) => remote.callTool({ name: "generate_image", arguments: { ...args, ...(image ? { referenceImage: image } : {}) } }, undefined, { timeout: 180_000 });
   const { tools } = await remote.listTools();
   for (const t of tools.filter((t) => t._meta?.["voidless/free"])) {
     if (server._registeredTools?.[t.name]) continue;
