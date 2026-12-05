@@ -200,60 +200,214 @@ export const FREE_KINDS = ["items", "character", "props", "animals", "tiles", "c
   "creatures3d"];
 export const freeOptions = z
   .object({
-    kind: z.enum(FREE_KINDS).optional().describe("What to draw: items (icons and loot), character (an RPG character with directions and animations; every frame is one square cell of 16, 32, 64 or 128 px, the smallest that holds that character's biggest pose, the feet on one row reported as feetRow, and each direction's figure centred on its own frames with its feet column reported in anchors (a game lines directions up on a turn by it; the .tres pads each frame so a centred AnimatedSprite2D does that by itself): a short plain 24 px villager 32, most with their full jump 64), props (everything else in a game world: barrels, furniture, dungeon and sci-fi objects, trees, plants and rocks) animals (four-legged animals, from a mouse to a dragon, with directions and animations), creatures (every other enemy and living thing: slimes, bats, birds, insects, snakes, crawlers, fish, plant monsters, constructs, elementals and bosses, with directions and animations) or tiles (a tileset: top-down terrain, floors, liquids and walls with an autotile set, or a side-view platformer ground set with its level pieces; also what type 'tileset' draws), effects (animated strips: projectiles, impacts and explosions, fire, smoke, weather, status marks), ui (HUD parts, panels, buttons, input prompts, or a whole kit), buildings (large structures: houses, shops, farm buildings, churches, castles and towers, fantasy places, lighthouses, big tents, modern and sci-fi buildings, bridges and gates) vehicles (carts, cars, trucks, a tank, trains, boats and ships, planes, a helicopter, spaceships, a flying carpet, with directions and idle, move and destroyed animations), backgrounds (a layered parallax background that scrolls: day, sunset, night, dusk forest, snowy mountains, alien world, desert), planets (a rotating planet, gas giant, star or asteroid, with rings and clouds) or liquids (a seamless looping animated water, lava, acid or waterfall tile); or, in 3D (Voidless Monarch 3D, see mode), items3d (a voxel weapon, gun, hat, crown, helmet, armour, boots, tool, torch, key, book, potion, bag, coin, gem, food…), props3d (furniture, a crate, chest, barrel, sign, fence, lamp post, campfire, statue, gravestone, well, fountain, a tree, palm, bush, flower, mushroom, rock, crystal, cactus…), buildings3d (a house, shop, tavern, tower, castle, windmill, tent, hut, barn, church, lighthouse, bridge, wall, gate) or vehicles3d (a car, truck, bus, tank, bike, train, wagon, plane, helicopter, boat, ship, spaceship, tractor), each as a GLB and a sprite stack, or character3d, animals3d and creatures3d (a rigged voxel knight, wizard, dwarf, goblin… or horse, lion, elephant, dragon… or parrot, owl, snake, shark, spider, slime, ghost…: a skinned, animated GLB and a sprite stack per frame). Every sprite (character, animals, creatures, vehicles, a single item, prop or building, an effect) comes out on a 128x128 canvas, never scaled up: what stands has its lowest pixel on row 112 and is centred across, items and effects are centred, a clear margin of 8 px stays round it (16 on 256), and what does not fit with that margin uses 256x256 (ground row 224) or 512x512 by the same rules; every frame of every animation and direction is on the same canvas at the same place. Animals, creatures, vehicles, props and buildings are drawn at one true scale with the 51 px (1.8 m) character, about 28 px a metre: a cat 14 px (smallest things 12), a wolf 23, a horse 68, an elephant 90, a barrel 28, a car 127 px long, a cottage 170 tall; vehicles stop at 160 px and props and buildings at 416 (a galleon, a castle are smaller than real). Items are icons at their own 16 to 32 px. Tiles, backgrounds, planets, liquids, UI parts and packed sheets of many items, props or buildings keep their own sizes. Default: from type and the prompt"),
-    mode: z.enum(["2d", "3d"]).optional().describe("Voidless Monarch 3D: '3d' makes a voxel model, handed out as a GLB and a sprite stack (a slice strip and an 8, 16 or 32-direction sheet; the first image is a turntable GIF of the stack, 32 angles at camera 0.7) for fake-3D top-down games: items3d, props3d, buildings3d and vehicles3d (options object, variant (its shape: wizard|top-hat|cowboy… for a hat, katana|rapier… for a sword, pirate|viking|steam for a ship), color, color2, material (items: iron, steel, gold, silver, bronze, wood, stone, bone, crystal, obsidian, leather, cloth, glass; buildings: plaster, wood, log, stone, brick, sandstone), roof_color, wood, metal, leaves, size small|medium|large, directions, squash, step; a thing not made yet gets the closest, and the reply says so) and character3d (a rigged humanoid: archetype, skin, hair, hairColor, headwear, headwearColor, top, topColor, legsColor, cape, capeColor, held, offhand, build (slim, average, broad, child, tall, stocky, huge), beard, ears; 39 classes from knight and wizard to blacksmith, cowboy, astronaut, elf, dwarf, goblin, orc, troll, vampire, demon and golem; a skinned GLB with idle, walk, run and attack, and a sprite stack per frame), animals3d (54 four-legged species, dogs and cats to elephants, crocodiles, frogs, a unicorn, a dragon: species or group, color, color2, pattern, saddle, armor, wings, mane, horns, size; idle, walk and run, a hopper's hop, a winged one's fly) and creatures3d (birds: chicken, duck, crow, owl, parrot, eagle, seagull, penguin, flamingo, peacock, phoenix…; a bat, fish and sharks, snakes, worms and eels, spiders, crabs and scorpions, slimes, a ghost, a flying eye, a mimic: species or group, color, color2, pattern, size small|medium|large|giant; each its own clips: fly and glide, swim, slither, bounce, float…). A thing or creature not made yet gets the closest one, and the reply says so. '2d' keeps it pixel art. Default: from the prompt ('a 3D red car', 'stacked crate', 'voxel house' are 3D)"),
-    seed: z.number().int().min(0).optional().describe("Same seed and options, same result (default: random)"),
-    count: z.number().int().min(1).max(256).optional().describe("items, props: how many sprites on the sheet"),
-    types: z.array(z.string()).optional().describe("items: sword, potion, shield...; props (244 types): barrel, crate, table, pillar, terminal, windmill, cannon, minecart, boat, oak, pine, fruit-tree, bush, rock, flower, wheat, pond..."),
-    category: z.string().optional().describe("props, with no types: a whole group (containers, furniture, village, dungeon, magic, scifi, castle, graveyard, farm, camp, mine, dock, roads, shop, snow, trees, plants, ground, rocks, water, crops, shore) or nature (a mix of what the biome grows)"),
-    element: z.string().optional().describe("items, character: fire, ice, poison, holy, shadow, lightning, arcane, nature, blood"),
-    rarity: z.string().optional().describe("items: common, uncommon, rare, epic, legendary or random"),
-    biome: z.enum(["forest", "autumn", "winter", "desert", "swamp", "tropical"]).optional().describe("props: the colours and mix of trees, plants and rocks"),
-    theme: z.enum(["village", "dungeon", "royal", "haunted", "desert", "snow", "scifi", "forest", "swamp", "volcano", "cave", "castle", "town", "beach", "candy", "farm"]).optional().describe("props: the materials, colours and mix of made things (village, dungeon, royal, haunted, desert, snow, scifi); tiles: the biome or setting (forest, desert, snow, swamp, volcano, cave, dungeon, castle, town, beach, scifi, candy, haunted, farm)"),
-    lit: z.boolean().optional().describe("props: fires, lamps and screens lit or out (default: the seed decides)"),
-    open: z.boolean().optional().describe("props: chests, doors and coffins open or closed (default: the seed decides)"),
-    species: z.string().optional().describe("character: human, elf, dwarf, goblin, orc, ogre, troll, skeleton, zombie, mummy, lich, vampire, mushroom (red, brown, blue or purple cap: skin), animal folk on two legs (wolf, dog, cat, fox, rabbit, bear, pig, cow, goat, lion, monkey, elephant, ratfolk, lizard, frog, turtle, owl, duck, bird = birdfolk), minotaur, kobold, dragonborn, demon, imp, gargoyle, satyr, yeti, cyclops, octopus (mind flayer), robot, ghost, fairy, angel, slime, treant, golem, alien, snowman, scarecrow, pumpkin, gnome, halfling, fish, insect, harpy, mermaid, naga (hooded, scaled serpent tail), lamia (smooth serpent tail), centaur, arachne (spider body), wisp (a floating flame), djinn, giant, elementals (fire-elemental, water-elemental, earth-elemental, air-elemental), shadow, plant, clockwork, wraith, banshee"),
-    color: z.string().optional().describe("items: a colour for every item's main part (red, crimson, teal, navy, brown, gold, silver... or a hex; secondary_color takes the same for the hilt, trim or bottle); props: the thing itself (a red door; the leaves, petals, caps, crystals or stone of a tree, plant or rock), a colour name or a hex"),
-    trunk_color: z.string().optional().describe("props: the trunk, bark or stem of a tree or plant, a colour name or a hex"),
-    fruit_color: z.string().optional().describe("props: the fruit, berries or flowers of a bush or tree, a colour name or a hex"),
-    state: z.string().optional().describe("props: broken, mossy, overgrown, snowy, burning or burnt"),
-    growth: z.string().optional().describe("props: sapling, small, large or giant"),
-    view: z.enum(["topdown", "platformer", "tall", "side", "top"]).optional().describe("character: topdown (3/4 RPG, 8 directions), platformer (side view, right and left) or tall; tiles: topdown or platformer; buildings: topdown or side (the flat front); vehicles: topdown, side or top (straight from above). Default: from the prompt, else from dimension ('2d' platformer, otherwise topdown)"),
-    animations: z.array(z.enum(["still", "idle", "walk", "run", "jump", "attack", "hurt", "death", "move", "destroyed"])).optional().describe("character, animals, creatures: what to draw (default still; animals have no jump; a creature has still, idle, move, attack, hurt and death; a vehicle still, idle, move and destroyed)"),
-    directions: z.union([z.array(z.string()), z.literal(8), z.literal(16), z.literal(32), z.enum(["8", "16", "32"])]).optional().describe("character, animals, creatures, vehicles: only these directions (down, down-right, right, up-right, up, up-left, left, down-left); 3D: how many directions the sheet has, 8, 16 or 32"),
-    style: z.enum(["shaded", "flat", "handheld", "8bit", "soft", "dark", "bold", "16bit", "1bit", "pico8", "nes", "hibit", "custom"]).optional().describe("Pixel-art look, for every kind (default shaded; bold for a platformer character): flat, handheld (4 greens), 8bit, soft (pastel), dark, bold, 16bit (rich, dithered shadows), 1bit (black and white, dithered), pico8 (a fixed 16-colour palette), nes (3 colours a part from a fixed retro palette), hibit (smooth, no outline) or custom (palette)"),
-    palette: z.union([z.array(z.string()), z.string()]).optional().describe("Draw only in these colours, 2D and 3D: a named palette (pico8, gameboy, nes, endesga32, endesga64, sweetie16, resurrect64, aap64, apollo, pear36, lospec500, steamlords, oil6, twilight5, islandjoy16, fantasy24, zughy32, cga, c64, zxspectrum, 1bit) or hex codes (a list, or one string like \"#1a1c2c #5d275d #b13e53\"); 2 to 64. Every pixel, outline included, is one of its colours. A palette named in the prompt (\"pico-8 knight\") or hex codes there work too"),
-    outline: z.union([z.string(), z.boolean()]).optional().describe("colored (default), none, black, white or a hex colour; 3D: true for a dark outline round the stack"),
-    heldColor: z.string().optional().describe("character: what the held item is made of: steel, gold, red, blue, green, purple, black, white, bone, wood or a hex colour"),
-    size: z.union([z.number().int(), z.enum(["small", "medium", "large", "giant"])]).optional().describe("3D: small, medium, large or giant. Sprite px: items 16, 24 or 32; props 16, 32, 48 or 64 (a step of a third from 32 around its true size: 16 x0.75, 48 x1.33, 64 x1.78); tiles 16, 24, 32 or 48; platformer character 24 or 32 (default: generate_image's size when it is one of these)"),
-    scale: z.number().int().min(1).max(8).optional().describe("Scale the returned images up, nearest neighbour (default 1)"),
+    kind: z.enum(FREE_KINDS).optional().describe("Generator kind (optional; inferred from prompt/type)"),
+    mode: z.enum(["2d", "3d"]).optional().describe("'2d' pixel art (default) or '3d' voxel GLB + sprite stack"),
     save: z.boolean().optional().describe("Also save the result to the library (free, private)"),
-    morph: z.record(z.any()).optional().describe(
-      "Any kind, 2D and 3D: the composition (read from the prompt when left out: \"lizard man\", \"lizard car\", \"fire horse\", \"potion with a lizard face\", \"centaur archer\"). " +
-      "{ themes: [concepts, the first strongest: any animal or creature species (lizard, wolf, owl, shark, octopus, spider…), a material (stone, ice, crystal, gold, wood, slime, bone, robot, ghost, lava…), " +
-      "an element (fire, lightning, poison, holy, shadow, arcane) or a style (pirate, steampunk, scifi, candy, royal, viking, spooky, cute…)], " +
-      "body: humanoid | centaur | naga | merfolk | arachne (a person's upper body on a horse, a coil, a fish's tail or a spider), lower: the taur's lower species, head: a species whose head a being has, " +
-      "face: a species whose face goes on a thing, tail, wings (feather, bat, dragon, insect), horns (bull, ram, goat, antlers, demon, unicorn), ears, arms (wings, tentacles, claws), " +
-      "legs (digitigrade, hooves, talons, paws), back (shell, spikes, fins), hat (tricorn, top-hat, crown, wizard-hat…), colors: [main, accent], strength 0.2-1 }. " +
-      "Named hybrids are presets: lizardfolk, kobold, dragonborn, minotaur, centaur, satyr, harpy, birdfolk, catfolk, werewolf, merfolk, naga, arachne, griffin, chimera, pegasus, jackalope, owlbear. " +
-      "Copyrighted characters are never made: their names are dropped and the reply says so."),
   })
   .passthrough()
   .optional()
   .describe(
-    "Only with model 'free': options of Voidless Monarch (free), the procedural generator. generate_image's `size` 16, 24, 32, 48 or 64 is the level of detail of every 2D kind " +
-      "(a sword at 64 is drawn with more detail than at 32, never scaled up); free.size is the same, and wins. Everything is optional and read from the prompt " +
-      "(plain words reach every option: \"a wizard with blue hat and green robe holding sword and square face\") " +
-      "when left out. A character also takes its parts by name (archetype, skin, hair, hairColor, top, topColor, legs, " +
-      "shoes, cape, headwear, held, offhand, fps...), items material, secondary_color, variant (a shape: kite, curved, flask, buckler, katana...), state (broken, rusty, enchanted, cursed, ancient, pristine, frozen, burning, glowing, poisoned, bloodied, mossy, cracked, gilded, wrapped, charred, wet), pattern (runes, stripes, studded, filigree...), inlay (a gem: ruby, sapphire...), quality (crude, fine, ornate, masterwork), fill (empty, half, full) and columns, props shadow and columns, " +
-      "an animal its species, coat, coat2, pattern, markings, body_size (small x0.75, normal its true size, large x1.33), age, build, mane, horns, saddle, bridle, pack, armor, collar and tack_color, a creature its species, color, color2, pattern, body_size (tiny x0.56, small x0.75, its own true size, large x1.33, huge x1.78, boss at least 100 px tall), eyes, eye_color, mood, spikes, horns, wings, shell, armor and crown, " +
-      "tiles their terrain (grass, dirt, sand, snow, cobble, water, lava, dungeon-wall, castle-brick...), under (the second terrain), top, layout (full, autotile, blob47, variations, single), " +
-      "edge, wear, detail, pieces, animated, frames and color2, " +
-      "an effect its type (fireball, explosion, slash, rain...), element, color, secondary_color, size (16 to 64, the level of detail; 96 too), magnitude, frames (4 to 16), speed, loop, direction (right, left, up... or all), intensity, look (chunky, soft) and trail, " +
-      "UI its type (button, health-bar, panel, dialog-box, inventory-slot, key...), set (a whole kit), theme (wood, stone, metal, paper, glass, scifi, cute, dark), color, accent_color, state (normal, hover, pressed, disabled, on, off), fill (empty to full), size (16 to 64, the level of detail; 8 and 12 too), width, height, corner, border, glyph (play, close, w, space...) and rarity., " +
-      "buildings types (cottage, blacksmith, church, castle, wizard-tower, lighthouse, skyscraper, stone-bridge...), theme (medieval, fantasy, desert, snow, asian, tropical, haunted, modern, scifi, postapoc), wall, wall_color, roof, roof_material, roof_color, trim_color, floors, width, condition (new, worn, ruined, burning, overgrown, snowy), door, windows, sign, chimney, extra, lit, open, view (topdown or side), size (64 to 192: a step of a third from 96 around its true size) and count, " +
-      "a vehicle its type (cart, car, pickup, truck, tank, train-engine, rowboat, galleon, pirate-ship, plane, helicopter, space-fighter, flying-carpet...), color, color2, material, condition (new, rusty, damaged, burning), marking (police, medic, military, pirate, royal, racing, taxi, fire), cargo, lights, view (topdown, side or top), dirs (8, 4 or 1), size (32 to 128: a step of a third from the type's own size around its true length) and animations (still, idle, move, destroyed)."
+    "Only with model 'free' (Voidless Monarch, 0 credits). Every option is optional and read from the prompt; " +
+      "pass extra Monarch keys (style, palette, view, animations, directions, size, morph, etc.) here. " +
+      "Call get_monarch_options or read resource voidless://monarch/options for the full option reference."
   );
+
+// Full Voidless Monarch (model 'free') options documentation — served on demand by get_monarch_options
+// and resource voidless://monarch/options instead of inflating generate_image's tool schema (~17 KB) on
+// every agent session.
+const MONARCH_OPTIONS_DOCS = {
+  "overview": "Only with model 'free': options of Voidless Monarch (free), the procedural generator. generate_image's `size` 16, 24, 32, 48 or 64 is the level of detail of every 2D kind (a sword at 64 is drawn with more detail than at 32, never scaled up); free.size is the same, and wins. Everything is optional and read from the prompt (plain words reach every option: \"a wizard with blue hat and green robe holding sword and square face\") when left out. A character also takes its parts by name (archetype, skin, hair, hairColor, top, topColor, legs, shoes, cape, headwear, held, offhand, fps...), items material, secondary_color, variant (a shape: kite, curved, flask, buckler, katana...), state (broken, rusty, enchanted, cursed, ancient, pristine, frozen, burning, glowing, poisoned, bloodied, mossy, cracked, gilded, wrapped, charred, wet), pattern (runes, stripes, studded, filigree...), inlay (a gem: ruby, sapphire...), quality (crude, fine, ornate, masterwork), fill (empty, half, full) and columns, props shadow and columns, an animal its species, coat, coat2, pattern, markings, body_size (small x0.75, normal its true size, large x1.33), age, build, mane, horns, saddle, bridle, pack, armor, collar and tack_color, a creature its species, color, color2, pattern, body_size (tiny x0.56, small x0.75, its own true size, large x1.33, huge x1.78, boss at least 100 px tall), eyes, eye_color, mood, spikes, horns, wings, shell, armor and crown, tiles their terrain (grass, dirt, sand, snow, cobble, water, lava, dungeon-wall, castle-brick...), under (the second terrain), top, layout (full, autotile, blob47, variations, single), edge, wear, detail, pieces, animated, frames and color2, an effect its type (fireball, explosion, slash, rain...), element, color, secondary_color, size (16 to 64, the level of detail; 96 too), magnitude, frames (4 to 16), speed, loop, direction (right, left, up... or all), intensity, look (chunky, soft) and trail, UI its type (button, health-bar, panel, dialog-box, inventory-slot, key...), set (a whole kit), theme (wood, stone, metal, paper, glass, scifi, cute, dark), color, accent_color, state (normal, hover, pressed, disabled, on, off), fill (empty to full), size (16 to 64, the level of detail; 8 and 12 too), width, height, corner, border, glyph (play, close, w, space...) and rarity., buildings types (cottage, blacksmith, church, castle, wizard-tower, lighthouse, skyscraper, stone-bridge...), theme (medieval, fantasy, desert, snow, asian, tropical, haunted, modern, scifi, postapoc), wall, wall_color, roof, roof_material, roof_color, trim_color, floors, width, condition (new, worn, ruined, burning, overgrown, snowy), door, windows, sign, chimney, extra, lit, open, view (topdown or side), size (64 to 192: a step of a third from 96 around its true size) and count, a vehicle its type (cart, car, pickup, truck, tank, train-engine, rowboat, galleon, pirate-ship, plane, helicopter, space-fighter, flying-carpet...), color, color2, material, condition (new, rusty, damaged, burning), marking (police, medic, military, pirate, royal, racing, taxi, fire), cargo, lights, view (topdown, side or top), dirs (8, 4 or 1), size (32 to 128: a step of a third from the type's own size around its true length) and animations (still, idle, move, destroyed).",
+  "fields": {
+    "kind": {
+      "description": "What to draw: items (icons and loot), character (an RPG character with directions and animations; every frame is one square cell of 16, 32, 64 or 128 px, the smallest that holds that character's biggest pose, the feet on one row reported as feetRow, and each direction's figure centred on its own frames with its feet column reported in anchors (a game lines directions up on a turn by it; the .tres pads each frame so a centred AnimatedSprite2D does that by itself): a short plain 24 px villager 32, most with their full jump 64), props (everything else in a game world: barrels, furniture, dungeon and sci-fi objects, trees, plants and rocks) animals (four-legged animals, from a mouse to a dragon, with directions and animations), creatures (every other enemy and living thing: slimes, bats, birds, insects, snakes, crawlers, fish, plant monsters, constructs, elementals and bosses, with directions and animations) or tiles (a tileset: top-down terrain, floors, liquids and walls with an autotile set, or a side-view platformer ground set with its level pieces; also what type 'tileset' draws), effects (animated strips: projectiles, impacts and explosions, fire, smoke, weather, status marks), ui (HUD parts, panels, buttons, input prompts, or a whole kit), buildings (large structures: houses, shops, farm buildings, churches, castles and towers, fantasy places, lighthouses, big tents, modern and sci-fi buildings, bridges and gates) vehicles (carts, cars, trucks, a tank, trains, boats and ships, planes, a helicopter, spaceships, a flying carpet, with directions and idle, move and destroyed animations), backgrounds (a layered parallax background that scrolls: day, sunset, night, dusk forest, snowy mountains, alien world, desert), planets (a rotating planet, gas giant, star or asteroid, with rings and clouds) or liquids (a seamless looping animated water, lava, acid or waterfall tile); or, in 3D (Voidless Monarch 3D, see mode), items3d (a voxel weapon, gun, hat, crown, helmet, armour, boots, tool, torch, key, book, potion, bag, coin, gem, food…), props3d (furniture, a crate, chest, barrel, sign, fence, lamp post, campfire, statue, gravestone, well, fountain, a tree, palm, bush, flower, mushroom, rock, crystal, cactus…), buildings3d (a house, shop, tavern, tower, castle, windmill, tent, hut, barn, church, lighthouse, bridge, wall, gate) or vehicles3d (a car, truck, bus, tank, bike, train, wagon, plane, helicopter, boat, ship, spaceship, tractor), each as a GLB and a sprite stack, or character3d, animals3d and creatures3d (a rigged voxel knight, wizard, dwarf, goblin… or horse, lion, elephant, dragon… or parrot, owl, snake, shark, spider, slime, ghost…: a skinned, animated GLB and a sprite stack per frame). Every sprite (character, animals, creatures, vehicles, a single item, prop or building, an effect) comes out on a 128x128 canvas, never scaled up: what stands has its lowest pixel on row 112 and is centred across, items and effects are centred, a clear margin of 8 px stays round it (16 on 256), and what does not fit with that margin uses 256x256 (ground row 224) or 512x512 by the same rules; every frame of every animation and direction is on the same canvas at the same place. Animals, creatures, vehicles, props and buildings are drawn at one true scale with the 51 px (1.8 m) character, about 28 px a metre: a cat 14 px (smallest things 12), a wolf 23, a horse 68, an elephant 90, a barrel 28, a car 127 px long, a cottage 170 tall; vehicles stop at 160 px and props and buildings at 416 (a galleon, a castle are smaller than real). Items are icons at their own 16 to 32 px. Tiles, backgrounds, planets, liquids, UI parts and packed sheets of many items, props or buildings keep their own sizes. Default: from type and the prompt",
+      "enum": [
+        "items",
+        "character",
+        "props",
+        "animals",
+        "tiles",
+        "creatures",
+        "effects",
+        "ui",
+        "buildings",
+        "vehicles",
+        "backgrounds",
+        "planets",
+        "liquids",
+        "props3d",
+        "character3d",
+        "animals3d",
+        "items3d",
+        "buildings3d",
+        "vehicles3d",
+        "creatures3d"
+      ]
+    },
+    "mode": {
+      "description": "Voidless Monarch 3D: '3d' makes a voxel model, handed out as a GLB and a sprite stack (a slice strip and an 8, 16 or 32-direction sheet; the first image is a turntable GIF of the stack, 32 angles at camera 0.7) for fake-3D top-down games: items3d, props3d, buildings3d and vehicles3d (options object, variant (its shape: wizard|top-hat|cowboy… for a hat, katana|rapier… for a sword, pirate|viking|steam for a ship), color, color2, material (items: iron, steel, gold, silver, bronze, wood, stone, bone, crystal, obsidian, leather, cloth, glass; buildings: plaster, wood, log, stone, brick, sandstone), roof_color, wood, metal, leaves, size small|medium|large, directions, squash, step; a thing not made yet gets the closest, and the reply says so) and character3d (a rigged humanoid: archetype, skin, hair, hairColor, headwear, headwearColor, top, topColor, legsColor, cape, capeColor, held, offhand, build (slim, average, broad, child, tall, stocky, huge), beard, ears; 39 classes from knight and wizard to blacksmith, cowboy, astronaut, elf, dwarf, goblin, orc, troll, vampire, demon and golem; a skinned GLB with idle, walk, run and attack, and a sprite stack per frame), animals3d (54 four-legged species, dogs and cats to elephants, crocodiles, frogs, a unicorn, a dragon: species or group, color, color2, pattern, saddle, armor, wings, mane, horns, size; idle, walk and run, a hopper's hop, a winged one's fly) and creatures3d (birds: chicken, duck, crow, owl, parrot, eagle, seagull, penguin, flamingo, peacock, phoenix…; a bat, fish and sharks, snakes, worms and eels, spiders, crabs and scorpions, slimes, a ghost, a flying eye, a mimic: species or group, color, color2, pattern, size small|medium|large|giant; each its own clips: fly and glide, swim, slither, bounce, float…). A thing or creature not made yet gets the closest one, and the reply says so. '2d' keeps it pixel art. Default: from the prompt ('a 3D red car', 'stacked crate', 'voxel house' are 3D)",
+      "enum": [
+        "2d",
+        "3d"
+      ]
+    },
+    "seed": {
+      "description": "Same seed and options, same result (default: random)"
+    },
+    "count": {
+      "description": "items, props: how many sprites on the sheet"
+    },
+    "types": {
+      "description": "items: sword, potion, shield...; props (244 types): barrel, crate, table, pillar, terminal, windmill, cannon, minecart, boat, oak, pine, fruit-tree, bush, rock, flower, wheat, pond..."
+    },
+    "category": {
+      "description": "props, with no types: a whole group (containers, furniture, village, dungeon, magic, scifi, castle, graveyard, farm, camp, mine, dock, roads, shop, snow, trees, plants, ground, rocks, water, crops, shore) or nature (a mix of what the biome grows)"
+    },
+    "element": {
+      "description": "items, character: fire, ice, poison, holy, shadow, lightning, arcane, nature, blood"
+    },
+    "rarity": {
+      "description": "items: common, uncommon, rare, epic, legendary or random"
+    },
+    "biome": {
+      "description": "props: the colours and mix of trees, plants and rocks",
+      "enum": [
+        "forest",
+        "autumn",
+        "winter",
+        "desert",
+        "swamp",
+        "tropical"
+      ]
+    },
+    "theme": {
+      "description": "props: the materials, colours and mix of made things (village, dungeon, royal, haunted, desert, snow, scifi); tiles: the biome or setting (forest, desert, snow, swamp, volcano, cave, dungeon, castle, town, beach, scifi, candy, haunted, farm)",
+      "enum": [
+        "village",
+        "dungeon",
+        "royal",
+        "haunted",
+        "desert",
+        "snow",
+        "scifi",
+        "forest",
+        "swamp",
+        "volcano",
+        "cave",
+        "castle",
+        "town",
+        "beach",
+        "candy",
+        "farm"
+      ]
+    },
+    "lit": {
+      "description": "props: fires, lamps and screens lit or out (default: the seed decides)"
+    },
+    "open": {
+      "description": "props: chests, doors and coffins open or closed (default: the seed decides)"
+    },
+    "species": {
+      "description": "character: human, elf, dwarf, goblin, orc, ogre, troll, skeleton, zombie, mummy, lich, vampire, mushroom (red, brown, blue or purple cap: skin), animal folk on two legs (wolf, dog, cat, fox, rabbit, bear, pig, cow, goat, lion, monkey, elephant, ratfolk, lizard, frog, turtle, owl, duck, bird = birdfolk), minotaur, kobold, dragonborn, demon, imp, gargoyle, satyr, yeti, cyclops, octopus (mind flayer), robot, ghost, fairy, angel, slime, treant, golem, alien, snowman, scarecrow, pumpkin, gnome, halfling, fish, insect, harpy, mermaid, naga (hooded, scaled serpent tail), lamia (smooth serpent tail), centaur, arachne (spider body), wisp (a floating flame), djinn, giant, elementals (fire-elemental, water-elemental, earth-elemental, air-elemental), shadow, plant, clockwork, wraith, banshee"
+    },
+    "color": {
+      "description": "items: a colour for every item's main part (red, crimson, teal, navy, brown, gold, silver... or a hex; secondary_color takes the same for the hilt, trim or bottle); props: the thing itself (a red door; the leaves, petals, caps, crystals or stone of a tree, plant or rock), a colour name or a hex"
+    },
+    "trunk_color": {
+      "description": "props: the trunk, bark or stem of a tree or plant, a colour name or a hex"
+    },
+    "fruit_color": {
+      "description": "props: the fruit, berries or flowers of a bush or tree, a colour name or a hex"
+    },
+    "state": {
+      "description": "props: broken, mossy, overgrown, snowy, burning or burnt"
+    },
+    "growth": {
+      "description": "props: sapling, small, large or giant"
+    },
+    "view": {
+      "description": "character: topdown (3/4 RPG, 8 directions), platformer (side view, right and left) or tall; tiles: topdown or platformer; buildings: topdown or side (the flat front); vehicles: topdown, side or top (straight from above). Default: from the prompt, else from dimension ('2d' platformer, otherwise topdown)",
+      "enum": [
+        "topdown",
+        "platformer",
+        "tall",
+        "side",
+        "top"
+      ]
+    },
+    "animations": {
+      "description": "character, animals, creatures: what to draw (default still; animals have no jump; a creature has still, idle, move, attack, hurt and death; a vehicle still, idle, move and destroyed)"
+    },
+    "directions": {
+      "description": "character, animals, creatures, vehicles: only these directions (down, down-right, right, up-right, up, up-left, left, down-left); 3D: how many directions the sheet has, 8, 16 or 32"
+    },
+    "style": {
+      "description": "Pixel-art look, for every kind (default shaded; bold for a platformer character): flat, handheld (4 greens), 8bit, soft (pastel), dark, bold, 16bit (rich, dithered shadows), 1bit (black and white, dithered), pico8 (a fixed 16-colour palette), nes (3 colours a part from a fixed retro palette), hibit (smooth, no outline) or custom (palette)",
+      "enum": [
+        "shaded",
+        "flat",
+        "handheld",
+        "8bit",
+        "soft",
+        "dark",
+        "bold",
+        "16bit",
+        "1bit",
+        "pico8",
+        "nes",
+        "hibit",
+        "custom"
+      ]
+    },
+    "palette": {
+      "description": "Draw only in these colours, 2D and 3D: a named palette (pico8, gameboy, nes, endesga32, endesga64, sweetie16, resurrect64, aap64, apollo, pear36, lospec500, steamlords, oil6, twilight5, islandjoy16, fantasy24, zughy32, cga, c64, zxspectrum, 1bit) or hex codes (a list, or one string like \"#1a1c2c #5d275d #b13e53\"); 2 to 64. Every pixel, outline included, is one of its colours. A palette named in the prompt (\"pico-8 knight\") or hex codes there work too"
+    },
+    "outline": {
+      "description": "colored (default), none, black, white or a hex colour; 3D: true for a dark outline round the stack"
+    },
+    "heldColor": {
+      "description": "character: what the held item is made of: steel, gold, red, blue, green, purple, black, white, bone, wood or a hex colour"
+    },
+    "size": {
+      "description": "3D: small, medium, large or giant. Sprite px: items 16, 24 or 32; props 16, 32, 48 or 64 (a step of a third from 32 around its true size: 16 x0.75, 48 x1.33, 64 x1.78); tiles 16, 24, 32 or 48; platformer character 24 or 32 (default: generate_image's size when it is one of these)"
+    },
+    "scale": {
+      "description": "Scale the returned images up, nearest neighbour (default 1)"
+    },
+    "save": {
+      "description": "Also save the result to the library (free, private)"
+    },
+    "morph": {
+      "description": "Any kind, 2D and 3D: the composition (read from the prompt when left out: \"lizard man\", \"lizard car\", \"fire horse\", \"potion with a lizard face\", \"centaur archer\"). { themes: [concepts, the first strongest: any animal or creature species (lizard, wolf, owl, shark, octopus, spider…), a material (stone, ice, crystal, gold, wood, slime, bone, robot, ghost, lava…), an element (fire, lightning, poison, holy, shadow, arcane) or a style (pirate, steampunk, scifi, candy, royal, viking, spooky, cute…)], body: humanoid | centaur | naga | merfolk | arachne (a person's upper body on a horse, a coil, a fish's tail or a spider), lower: the taur's lower species, head: a species whose head a being has, face: a species whose face goes on a thing, tail, wings (feather, bat, dragon, insect), horns (bull, ram, goat, antlers, demon, unicorn), ears, arms (wings, tentacles, claws), legs (digitigrade, hooves, talons, paws), back (shell, spikes, fins), hat (tricorn, top-hat, crown, wizard-hat…), colors: [main, accent], strength 0.2-1 }. Named hybrids are presets: lizardfolk, kobold, dragonborn, minotaur, centaur, satyr, harpy, birdfolk, catfolk, werewolf, merfolk, naga, arachne, griffin, chimera, pegasus, jackalope, owlbear. Copyrighted characters are never made: their names are dropped and the reply says so."
+    }
+  }
+};
+const MONARCH_SHARED_FIELDS = new Set(["kind", "mode", "morph", "outline", "palette", "save", "scale", "seed", "size", "style", "types"]);
+const MONARCH_KIND_FIELDS = {"items": ["count", "category", "element", "rarity", "color"], "props": ["count", "biome", "theme", "lit", "open", "color", "trunk_color", "fruit_color", "state", "growth"], "character": ["species", "view", "animations", "directions", "heldColor"], "animals": ["animations", "directions"], "creatures": ["animations", "directions"], "tiles": ["theme", "view"], "effects": [], "ui": ["rarity"], "buildings": ["count", "theme", "lit", "open", "view"], "vehicles": ["view", "animations", "directions"], "backgrounds": [], "planets": [], "liquids": [], "items3d": ["directions"], "props3d": ["directions"], "buildings3d": ["directions"], "vehicles3d": ["directions"], "character3d": ["directions"], "animals3d": ["directions"], "creatures3d": ["directions"]};
+
+/**
+ * Format the Voidless Monarch (`generate_image` `free` field) options guide, optionally narrowed to one
+ * `kind` so agents using Monarch only load the options relevant to what they are drawing.
+ */
+export function monarchOptionsText(kind) {
+  const lines = [
+    kind ? `# Voidless Monarch options — ${kind}` : "# Voidless Monarch (model 'free') options",
+    "",
+    MONARCH_OPTIONS_DOCS.overview,
+    "",
+    `Available kinds: ${FREE_KINDS.join(", ")}`,
+    "",
+    "## Options",
+  ];
+  const wanted = kind && MONARCH_KIND_FIELDS[kind]
+    ? new Set([...MONARCH_SHARED_FIELDS, ...MONARCH_KIND_FIELDS[kind]])
+    : null;
+  for (const [name, info] of Object.entries(MONARCH_OPTIONS_DOCS.fields)) {
+    if (wanted && !wanted.has(name)) continue;
+    const enumNote = Array.isArray(info.enum) ? ` [${info.enum.join(" | ")}]` : "";
+    lines.push(`- **${name}**${enumNote}: ${info.description}`);
+  }
+  return lines.join("\n");
+}
 
 // The video model's two shapes, as the app's video generator and editor offer them (the video route
 // refuses others).
@@ -1292,6 +1446,38 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       const link = `${APP_URL}/asset/${a.id}`;
       const items = [mediaItem(a.file, a.prompt ? a.prompt.slice(0, 60) : `Asset ${a.id}`, { link }), ...frames.flatMap((f) => frameItems(f, a.id))];
       return withGallery({ content }, items, `Asset ${a.id}`);
+    })
+  );
+
+  server.resource(
+    "monarch-options",
+    "voidless://monarch/options",
+    {
+      description: "Full Voidless Monarch (model 'free') options reference for generate_image's free field.",
+      mimeType: "text/markdown",
+    },
+    async () => ({
+      contents: [
+        {
+          uri: "voidless://monarch/options",
+          mimeType: "text/markdown",
+          text: monarchOptionsText(),
+        },
+      ],
+    })
+  );
+
+  server.tool(
+    "get_monarch_options",
+    "Get the full Voidless Monarch (generate_image model 'free') options reference — kinds, 2D/3D modes, " +
+      "animations, directions, styles, palettes, species, morph hybrids and canvas rules. Pass an optional " +
+      "kind to narrow the guide. Free and read-only.",
+    {
+      kind: z.enum(FREE_KINDS).optional().describe("Optional Monarch kind to filter the reference"),
+    },
+    readTool("Get Monarch options"),
+    async ({ kind }) => ({
+      content: [{ type: "text", text: monarchOptionsText(kind) }],
     })
   );
 
