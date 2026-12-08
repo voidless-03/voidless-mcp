@@ -1599,7 +1599,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       "Infer every field from the request: art STYLE, colour PALETTE, " +
       "asset TYPE, output SIZE and PERSPECTIVE; for characters also facing/pose/bodyType. Leave model out unless the user names one: " +
       "the server then picks by size (flux2-klein, 1 credit, up to 64 px; gpt-image-2.5, 3 credits, from 96 px). Costs by model: flux2-klein 1, " +
-      "gpt-image-2.5 3, gpt-image-2.6 10 credits (a reference image makes it " +
+      "voidless-image 1, gpt-image-2.5 3, gpt-image-2.6 10 credits (a reference image makes it " +
       "2 and uses flux2-klein). ASSET SHEETS: type 'artwork' + model 'gpt-image-2.6' + size 2048 (20 credits) or '4k' " +
       "(30 credits) draws one big picture holding a whole matching set (e.g. 'nine fantasy RPG items in a grid, clear space " +
       "between them, plain light background') at full resolution; cut it into one asset per item with extract_parts " +
@@ -1619,10 +1619,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
             "prompt, so the preset's own style words are the only ones the model sees."
         ),
       model: z
-        .enum(["flux2-klein", "gpt-image-2.5", "gpt-image-2.6", "free"])
+        .enum(["flux2-klein", "gpt-image-2.5", "gpt-image-2.6", "voidless-image", "free"])
         .optional()
         .describe(
           "Only when the user names a model. Left out, the server picks by size: flux2-klein up to 64 px, gpt-image-2.5 from 96 px. " +
+            "'voidless-image' = Voidless Image (1 credit, Voidless cloud GPUs). " +
             "'free' = Voidless Monarch (free): procedural pixel art drawn by code, 0 credits, only when the user asks for free or procedural art."
         ),
       type: z
@@ -1795,9 +1796,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       frameId,
       images: z.array(z.string()).max(4).default([]).describe("Optional extra reference images: image keys from any of your assets (get_asset lists them), or their cdn.voidless.dev URLs. Other links are refused: upload the picture first"),
       remove_bg: z.boolean().default(true).describe("Remove the background from the result, as the app's editor does. Set false for artwork or a scene that should keep its background"),
-      model: z.enum(["p-image", "gpt-image-2.5", "flux2-klein"]).default("p-image").describe(
-        "The edit model, as the app's Edits setting offers (same price, 5 credits): p-image (default, the app's " +
-          "editor), gpt-image-2.5 or flux2-klein. Only when the user names one"
+      model: z.enum(["p-image", "gpt-image-2.5", "flux2-klein", "voidless-image"]).default("p-image").describe(
+        "The edit model, as the app's Edits setting offers: p-image (default, 5 credits), gpt-image-2.5 (5), " +
+          "flux2-klein (5), or voidless-image (1 credit, Voidless cloud GPUs). Only when the user names one"
       ),
     },
     writeTool("Edit image"),
@@ -1867,8 +1868,15 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "rotate_sprite",
     "Turn a sprite into an 8-way set (front, back, sides and diagonals) in one pass. The result is a " +
       "'rotations - 8-way' frame whose facings line up with its images; pass those to generate_animation_set " +
-      "to animate each direction. Works best from a side-profile sprite. 20 credits.",
-    { id: assetId, referenceFile, frameId },
+      "to animate each direction. Works best from a side-profile sprite. 20 credits (or 1 credit with model 'voidless-image').",
+    {
+      id: assetId,
+      referenceFile,
+      frameId,
+      model: z.enum(["gpt-image-2.5", "voidless-image"]).default("gpt-image-2.5").describe(
+        "Rotation model: gpt-image-2.5 (default, 20 credits) or voidless-image (1 credit, Voidless cloud GPUs)"
+      ),
+    },
     writeTool("Rotate sprite (8-way)"),
     tool(async (args) => framesResult(await apiPost("/generate/image-rotations", args), args.id, "8-way rotation"))
   );
@@ -2099,9 +2107,8 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "Animate one sprite into a single 16-frame clip from a description of the motion. Only for one clip: " +
       "several facings of one character (its rotation views, one action in every direction) or several moves " +
       "go through generate_animation_set, which decides room and size once for every facing so they come out " +
-      "one size; separate animate_sprite calls per facing do not match. 15 credits; 25 for a 1024 HD image (drawn at 1080P), 30 for a looping walk/run on a " +
-      "1024 HD image (walk, stroll, march, sneak, tiptoe, patrol, run, jog, sprint, dash or a charge forward, ending on " +
-      "its start frame: a 2 s clip, played at its own pace).",
+      "one size; separate animate_sprite calls per facing do not match. 5 credits per clip with Voidless Animate " +
+      "(25 credits if switched to MiniMax H3).",
     {
       id: assetId,
       prompt: z.string().describe("The motion, e.g. 'walk cycle', 'swings sword overhead'"),
@@ -2145,8 +2152,8 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       "'name: description' separated by semicolons names each clip (e.g. 'attack-2: an overhead slash; block: " +
       "raise the sword to guard'); for one image a plain 'idle, run, jump' also works. Several actions on several " +
       "images: every image gets every action.\n" +
-      "Cost: see get_animation_presets for the current price (per clip: 15 credits, 25 for a 1024 HD image, 30 for " +
-      "a looping walk/run on one); the plan below states the exact total. Mirrored clips are free and " +
+      "Cost: see get_animation_presets for the current price (5 credits per clip with Voidless Animate, 25 with MiniMax H3); " +
+      "the plan below states the exact total. Mirrored clips are free and " +
       "clips that fail are refunded. Clips that come back to " +
       "their start (idle, walk, run, attack, jump, hurt, dash) end on their own first frame, so they loop; one-off " +
       "clips such as a death do not. Clips are added to their source asset as frames named after the action.\n" +
@@ -2272,9 +2279,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_sfx",
-    "Generate one short sound effect (a coin pickup, sword hit, footstep, UI click): a 1-second MP3 saved as an " +
+    "Generate one short sound effect with Voidless SFX (a coin pickup, sword hit, footstep, UI click): a 1-second MP3 saved as an " +
       "sfx asset in the user's Voidless library. For background music or a looping track use generate_music " +
-      "instead. 5 credits on every call (each call makes and bills a new sound; refunded if it fails); a slow run " +
+      "instead. 1 credit on every call (each call makes and bills a new sound; refunded if it fails); a slow run " +
       "returns a job for check_generation. Returns the asset ID, the MP3 link and the credits left. For a free sound made " +
       "at once (114 kinds in 8-bit or high quality, up to 5 seconds, as WAV, with variations), use generate_sound.",
     {
@@ -2293,9 +2300,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_music",
-    "Generate an instrumental music track (no vocals) for a game: an MP3 of 30-120 seconds saved as a music " +
+    "Generate an instrumental music track with Voidless Music (no vocals) for a game: an MP3 of 30-120 seconds saved as a music " +
       "asset in the user's Voidless library. For a single short sound (a hit, a pickup, a click) use generate_sfx " +
-      "instead. 10 credits on every call, whatever the length (each call makes and bills a new track; refunded if " +
+      "instead. 2 credits on every call, whatever the length (each call makes and bills a new track; refunded if " +
       "it fails); a slow run returns a job for check_generation. Returns the asset ID, the MP3 link and the credits left. " +
       "For free game music made at once (ten styles, 8-bit or high quality, seamless loops and stingers, as WAV and MIDI), use compose_music.",
     {
@@ -2411,7 +2418,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "Generate a textured 3D model as a GLB file, from a text prompt or from one of the user's images (image_id: " +
       "the app's Convert to 3D, the image and the model linked), saved as a new model asset in the user's " +
       "Voidless library. For a model the user already has use upload_3d_model; for a 2D sprite use generate_image. " +
-      "45 credits for mode 'game' or 15 for an 'lq' draft, charged on every call and refunded if it fails; a slow run " +
+      "45 credits for mode 'game' (Rodin 2.5) or 5 for 'lq' (Voidless 3D), charged on every call and refunded if it fails; a slow run " +
       "returns a job for check_generation. Returns the asset ID, the GLB link, a thumbnail and the seed; a character " +
       "goes on to rig_3d_model, then animate_3d_model" + (modelSpritesOn() ? " and render_3d_sprites." : ".") +
       " For a free voxel model made at once (Voidless Monarch 3D), use generate_image with model 'free' and free.mode '3d'; " +
@@ -2437,7 +2444,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
           "'hand-painted' (stylized fantasy) or 'toy' (glossy vinyl figure)"
       ),
       mode: z.enum(["game", "lq", "hq"]).default("game").describe(
-        "game = game-ready, a light clean mesh of about 19k triangles (45 credits); lq = draft (15 credits). hq is an old name for game"
+        "game = Rodin 2.5, a light clean mesh of about 19k triangles (45 credits); lq = Voidless 3D (5 credits). hq is an old name for game"
       ),
       bodyType: z.enum(["humanoid", "quadruped"]).optional().describe(
         "type 'character' only: the body plan (default humanoid; with image_id, the image's own). Ignored for objects"
