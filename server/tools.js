@@ -1893,7 +1893,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       "sheet's projects and style. " +
       "Those are generated images like any other: rotate_sprite, animate_sprite, generate_animation_set and " +
       "resize_sprite all take them; (2) a character sprite into body parts (head, torso, arms, legs...) as " +
-      "'layer' frames on that asset, for rigging or cut-out animation: pass save_as 'frames'. 10 credits either " +
+      "'layer' frames on that asset, for rigging or cut-out animation: pass save_as 'frames'. 50 credits either " +
       "way. Frames: call get_asset afterwards for their ids.",
     {
       id: assetId,
