@@ -543,7 +543,8 @@ const GALLERY_HTML = readFileSync(new URL("./gallery.html", import.meta.url), "u
 // it under the key: GET /generate/job/:key).
 const LONG_PATHS = new Set([
   "/generate/image", "/generate/image-edit", "/generate/bbox-edit", "/generate/image-rotations", "/generate/image-parts",
-  "/generate/image-animation", "/generate/multi-animation", "/generate/video", "/generate/video-extend",
+  "/generate/image-animation", "/generate/multi-animation", "/generate/edit-frames", "/generate/custom-motion",
+  "/generate/video", "/generate/video-extend",
   "/generate/sfx", "/generate/music", "/generate/3d-model", "/generate/model-rig", "/generate/model-animation",
   "/generate/model-sprites", "/generate/asset-set",
   // Free, but a character with many clips takes minutes to resize.
@@ -1091,6 +1092,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "/generate/image-rotations": (d, id) => framesResult(d, id, "8-way rotation"),
     "/generate/image-parts": (d, id) => partsResult(d, id),
     "/generate/image-animation": (d, id) => framesResult(d, id, "Animation"),
+    "/generate/edit-frames": (d, id) => framesResult(d, id, "Animation"),
     "/generate/multi-animation": (d) => resultsContent(d, "Animation set generated."),
     "/generate/video": (d) => assetResult(d, "Video"),
     "/generate/video-extend": (d, id) => extendResult(d, id),
@@ -2107,8 +2109,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "Animate one sprite into a single 16-frame clip from a description of the motion. Only for one clip: " +
       "several facings of one character (its rotation views, one action in every direction) or several moves " +
       "go through generate_animation_set, which decides room and size once for every facing so they come out " +
-      "one size; separate animate_sprite calls per facing do not match. 5 credits per clip with Voidless Animate " +
-      "(25 credits if switched to MiniMax H3).",
+      "one size; separate animate_sprite calls per facing do not match. 20 credits per clip.",
     {
       id: assetId,
       prompt: z.string().describe("The motion, e.g. 'walk cycle', 'swings sword overhead'"),
@@ -2123,6 +2124,119 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     },
     writeTool("Animate sprite"),
     tool(async (args) => framesResult(await apiPost("/generate/image-animation", { ...args, mode: "f" }), args.id, "Animation"))
+  );
+
+  server.tool(
+    "list_motion_presets",
+    "List the 55 built-in CC0 3D skeleton motion presets (humanoid, quadruped, winged, arachnid) plus your existing animated images and characters available for animate_with_3d_motion and apply_animation_to_character. Free.",
+    {},
+    readTool("List 3D motion presets"),
+    tool(async () => {
+      const data = await apiGet("/generate/motion-sources");
+      const presets = data?.presets || {};
+      const lines = ["Built-in 3D motion presets (use with animate_with_3d_motion):"];
+      for (const [rig, list] of Object.entries(presets)) {
+        const names = (list || []).map((m) => m.id || m.name).join(", ");
+        lines.push(`- ${rig} (${(list || []).length}): ${names}`);
+      }
+      if ((data?.imageAnims || []).length) {
+        lines.push("", "Your animated images (use sourceAssetId with apply_animation_to_character):");
+        for (const a of data.imageAnims.slice(0, 15)) {
+          const clips = (a.clips || []).map((c) => `${c.name} (#${c.id})`).join(", ");
+          lines.push(`- #${a.id} ${a.name}: ${clips}`);
+        }
+      }
+      return text(lines.join("\n"));
+    })
+  );
+
+  server.tool(
+    "animate_with_3d_motion",
+    "Animate a 2D character sprite into 16 transparent RGBA frames in ONE Nano Banana 3 pass using a 3D skeleton motion. " +
+      "Pass presetRig + presetMove (25 credits, call list_motion_presets for the 55 built-in moves), OR customMove for any custom 3D action like 'backflip' (20 cr to create the 3D move + 25 cr to animate = 45 credits). " +
+      "Supports 8-way camera yaw (0=S, 45=SE, 90=E side, 135=NE, 180=N, 225=NW, 270=W, 315=SW) and pitch (0=Side, 30=3/4 Iso, 60=Top-Down).",
+    {
+      id: assetId,
+      presetRig: z.enum(["humanoid", "quadruped", "winged", "arachnid"]).default("humanoid").describe("3D skeleton rig type"),
+      presetMove: z.string().optional().describe("Built-in 3D preset id (e.g. 'walk', 'run', 'kick', 'attack', 'jump', 'idle', 'die', 'fly', 'gallop'). Omit if using customMove."),
+      customMove: z.string().optional().describe("Custom 3D move description when no built-in preset fits (e.g. 'backflip'). Costs +20 credits."),
+      yaw: z.number().default(90).describe("Camera yaw in degrees: 0=S, 45=SE, 90=E (side), 135=NE, 180=N, 225=NW, 270=W, 315=SW"),
+      pitch: z.number().default(0).describe("Camera pitch in degrees: 0=Side, 30=3/4 Iso, 60=Top-Down"),
+      prompt: z.string().default("").describe("Optional extra style/detail note, e.g. 'keep the glowing sword in right hand'"),
+    },
+    writeTool("Animate with 3D motion"),
+    tool(async ({ id, presetRig, presetMove, customMove, yaw, pitch, prompt }) => {
+      let customScript;
+      if (customMove && customMove.trim()) {
+        const cm = await apiPost("/generate/custom-motion", { rig: presetRig, prompt: customMove.trim() });
+        if (!cm?.script) throw new Error(cm?.error || "Could not create custom 3D move.");
+        customScript = cm.script;
+      }
+      if (!customScript && !(presetMove && presetMove.trim())) {
+        throw new Error("Provide presetMove (from list_motion_presets) or customMove (e.g. 'backflip').");
+      }
+      const res = await apiPost("/generate/edit-frames", {
+        id,
+        mode: "transfer",
+        presetRig,
+        presetMove: customScript ? "" : presetMove.trim(),
+        ...(customScript ? { customScript } : {}),
+        yaw,
+        pitch,
+        clipName: customMove?.trim() || presetMove?.trim() || "3d motion",
+        prompt: prompt || "",
+      });
+      return framesResult(res, id, "3D Motion Animation");
+    })
+  );
+
+  server.tool(
+    "apply_animation_to_character",
+    "Copy an existing 16-frame 2D animation from one character asset onto another character asset in ONE Nano Banana 3 pass (25 credits, native RGBA transparency).",
+    {
+      targetAssetId: assetId.describe("The target 2D character asset ID to animate"),
+      sourceAssetId: assetId.describe("The source animated image asset ID to copy motion from"),
+      sourceFrameId: z.number().int().optional().describe("Optional animation clip frame ID on sourceAssetId; defaults to its latest animation"),
+      prompt: z.string().default("").describe("Optional style/detail note, e.g. 'keep their cloak flowing'"),
+    },
+    writeTool("Apply animation to character"),
+    tool(async ({ targetAssetId, sourceAssetId, sourceFrameId, prompt }) => {
+      const res = await apiPost("/generate/edit-frames", {
+        id: targetAssetId,
+        mode: "transfer",
+        sourceAssetId,
+        ...(sourceFrameId != null ? { sourceFrameId } : {}),
+        prompt: prompt || "",
+      });
+      return framesResult(res, targetAssetId, "Motion Transfer");
+    })
+  );
+
+  server.tool(
+    "edit_animation_frames",
+    "Edit or restyle all 16 frames of an existing animation clip on an image asset in ONE Nano Banana 3 pass (25 credits, native RGBA transparency). Great for adding gear, recoloring, or restyling consistently across every frame.",
+    {
+      id: assetId,
+      prompt: z.string().describe("What to change across all frames, e.g. 'add a purple wizard hat and golden armor'"),
+      frameId: z.number().int().optional().describe("Optional animation clip frame ID; defaults to the latest animation on the asset"),
+    },
+    writeTool("Edit animation frames"),
+    tool(async ({ id, prompt, frameId }) => {
+      const asset = await apiGet(`/assets/${id}`);
+      const clips = (asset?.meta_data?.frames || []).filter(
+        (f) => !f.archived && Array.isArray(f.images) && f.images.length > 1 && f.name !== "rotations"
+      );
+      const clip = frameId != null ? clips.find((c) => Number(c.id) === Number(frameId)) : clips[clips.length - 1];
+      if (!clip) throw new Error(`Asset #${id} has no animation clip to edit.`);
+      const res = await apiPost("/generate/edit-frames", {
+        id,
+        mode: "edit",
+        frames: clip.images,
+        frameId: clip.id,
+        prompt,
+      });
+      return framesResult(res, id, "Edited Animation");
+    })
   );
 
   const pick = z.object({
@@ -2152,7 +2266,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       "'name: description' separated by semicolons names each clip (e.g. 'attack-2: an overhead slash; block: " +
       "raise the sword to guard'); for one image a plain 'idle, run, jump' also works. Several actions on several " +
       "images: every image gets every action.\n" +
-      "Cost: see get_animation_presets for the current price (5 credits per clip with Voidless Animate, 25 with MiniMax H3); " +
+      "Cost: see get_animation_presets for the current price (20 credits per clip); " +
       "the plan below states the exact total. Mirrored clips are free and " +
       "clips that fail are refunded. Clips that come back to " +
       "their start (idle, walk, run, attack, jump, hurt, dash) end on their own first frame, so they loop; one-off " +
