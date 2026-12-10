@@ -2153,7 +2153,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
   server.tool(
     "animate_with_3d_motion",
     "Animate a 2D character sprite into 16 transparent RGBA frames in ONE Nano Banana 3 pass using a 3D skeleton motion. " +
-      "Pass presetRig + presetMove (25 credits, call list_motion_presets for the 55 built-in moves), OR customMove for any custom 3D action like 'backflip' (20 cr to create the 3D move + 25 cr to animate = 45 credits). " +
+      "Pass presetRig + presetMove (20 credits, call list_motion_presets for the 55 built-in moves), OR customMove for any custom 3D action like 'backflip' (20 cr to create the 3D move + 20 cr to animate = 40 credits). " +
       "Supports 8-way camera yaw (0=S, 45=SE, 90=E side, 135=NE, 180=N, 225=NW, 270=W, 315=SW) and pitch (0=Side, 30=3/4 Iso, 60=Top-Down).",
     {
       id: assetId,
@@ -2192,7 +2192,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "apply_animation_to_character",
-    "Copy an existing 16-frame 2D animation from one character asset onto another character asset in ONE Nano Banana 3 pass (25 credits, native RGBA transparency).",
+    "Copy an existing 16-frame 2D animation from one character asset onto another character asset in ONE pass (20 credits, native RGBA transparency).",
     {
       targetAssetId: assetId.describe("The target 2D character asset ID to animate"),
       sourceAssetId: assetId.describe("The source animated image asset ID to copy motion from"),
