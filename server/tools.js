@@ -2152,7 +2152,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "animate_with_3d_motion",
-    "Animate a 2D character sprite into 16 transparent RGBA frames in ONE Nano Banana 3 pass using a 3D skeleton motion. " +
+    "Animate a 2D character sprite into 16 transparent RGBA frames in one pass using a 3D skeleton motion. " +
       "Pass presetRig + presetMove (20 credits, call list_motion_presets for the 55 built-in moves), OR customMove for any custom 3D action like 'backflip' (20 cr to create the 3D move + 20 cr to animate = 40 credits). " +
       "Supports 8-way camera yaw (0=S, 45=SE, 90=E side, 135=NE, 180=N, 225=NW, 270=W, 315=SW) and pitch (0=Side, 30=3/4 Iso, 60=Top-Down).",
     {
@@ -2214,7 +2214,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "edit_animation_frames",
-    "Edit or restyle all 16 frames of an existing animation clip on an image asset in ONE Nano Banana 3 pass (25 credits, native RGBA transparency). Great for adding gear, recoloring, or restyling consistently across every frame.",
+    "Edit or restyle all 16 frames of an existing animation clip on an image asset in one pass (20 credits, native RGBA transparency). Great for adding gear, recoloring, or restyling consistently across every frame.",
     {
       id: assetId,
       prompt: z.string().describe("What to change across all frames, e.g. 'add a purple wizard hat and golden armor'"),
@@ -2532,7 +2532,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "Generate a textured 3D model as a GLB file, from a text prompt or from one of the user's images (image_id: " +
       "the app's Convert to 3D, the image and the model linked), saved as a new model asset in the user's " +
       "Voidless library. For a model the user already has use upload_3d_model; for a 2D sprite use generate_image. " +
-      "45 credits for mode 'game' (Rodin 2.5) or 5 for 'lq' (Voidless 3D), charged on every call and refunded if it fails; a slow run " +
+      "45 credits for mode 'game' (game-ready) or 5 for 'lq' (Voidless 3D), charged on every call and refunded if it fails; a slow run " +
       "returns a job for check_generation. Returns the asset ID, the GLB link, a thumbnail and the seed; a character " +
       "goes on to rig_3d_model, then animate_3d_model" + (modelSpritesOn() ? " and render_3d_sprites." : ".") +
       " For a free voxel model made at once (Voidless Monarch 3D), use generate_image with model 'free' and free.mode '3d'; " +
@@ -2558,7 +2558,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
           "'hand-painted' (stylized fantasy) or 'toy' (glossy vinyl figure)"
       ),
       mode: z.enum(["game", "lq", "hq"]).default("game").describe(
-        "game = Rodin 2.5, a light clean mesh of about 19k triangles (45 credits); lq = Voidless 3D (5 credits). hq is an old name for game"
+        "game = game-ready, a light clean mesh of about 19k triangles (45 credits); lq = Voidless 3D (5 credits). hq is an old name for game"
       ),
       bodyType: z.enum(["humanoid", "quadruped"]).optional().describe(
         "type 'character' only: the body plan (default humanoid; with image_id, the image's own). Ignored for objects"
