@@ -27,8 +27,11 @@ This repo has two parts:
 - **A Claude Code plugin**: the hosted server plus skills that teach the agent how to build a full
   character set, make tilesets, and import the result into Godot.
 
-You need a [Voidless](https://voidless.dev) account. Generations spend credits from it, and each
-tool's description lists its cost.
+The hosted connector (`https://mcp.voidless.dev/mcp`) works on any [Voidless](https://voidless.dev)
+account, **free accounts included**. It includes **18 free (0-credit) game-dev tools** (sprite-sheet
+slicer/packer, GIF/frames, VFX, Godot SpriteFrames export) plus the free procedural pixel-art model
+(**Voidless Monarch**). AI generations spend credits from your account, and each tool's description
+lists its cost.
 
 ## Claude Code plugin
 
@@ -71,8 +74,8 @@ Then ask for what you need:
 - ChatGPT: Settings → Apps & Connectors → Advanced → Developer mode → Create → OAuth.
 - Cursor, VS Code, Windsurf: add it as a remote server in their MCP settings.
 
-**Local (npm):** for clients that run a local server, with an API key from
-[voidless.dev/account](https://voidless.dev/account):
+**Local (npm):** for clients that run a local server, using a hand-made `void_...` API key from
+[voidless.dev/account](https://voidless.dev/account) (requires **Voidless+**):
 
 ```json
 {
