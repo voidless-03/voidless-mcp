@@ -28,8 +28,8 @@ This repo has two parts:
   character set, make tilesets, and import the result into Godot.
 
 The hosted connector (`https://mcp.voidless.dev/mcp`) works on any [Voidless](https://voidless.dev)
-account, **free accounts included**. It includes **18 free (0-credit) game-dev tools** (sprite-sheet
-slicer/packer, GIF/frames, VFX, Godot SpriteFrames export) plus the free procedural pixel-art model
+account, **free accounts included**. It includes **20 free (0-credit) game-dev tools** (sprite-sheet
+slicer/packer, GIF/frames, VFX, SFX/music synthesis, sprite stacks, Godot SpriteFrames export) plus the free procedural pixel-art model
 (**Voidless Monarch**). AI generations spend credits from your account, and each tool's description
 lists its cost.
 
