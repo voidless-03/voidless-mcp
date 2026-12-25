@@ -1,5 +1,7 @@
 # Voidless MCP server
 
+[![voidless-03/voidless-mcp MCP server](https://glama.ai/mcp/servers/voidless-03/voidless-mcp/badges/score.svg)](https://glama.ai/mcp/servers/voidless-03/voidless-mcp)
+
 Generate game assets from any MCP client (claude.ai, ChatGPT, Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and others): sprites, animations, tilesets, sound effects, music, video and 3D models, saved straight to your [Voidless](https://voidless.dev) library and shown right in the chat.
 
 Two ways to connect: the **hosted connector** (paste a URL, sign in, nothing to install; recommended) or this **npm package** (runs locally with an API key). Setup guide: [voidless.dev/mcp](https://voidless.dev/mcp).
@@ -124,7 +126,7 @@ Or just the hosted connector, no key: `claude mcp add --transport http voidless 
 
 Turning a 3D move into 2D sprites is done in the app for now (the image editor's 3D view, Render): the MCP's `render_3d_sprites` is hidden.
 
-**Free game-dev tools** (no credits)
+**Free game-dev tools (20 tools, no credits)**
 
 The same tools as [voidless.dev/tools](https://voidless.dev/tools), for any image, not just your library. Inputs are image URLs (a `cdn.voidless.dev` link from `get_asset` or a saved result works), image keys from your library (`assets/…png`, as `get_asset` lists them), or base64/data URIs, PNG or GIF, up to 2048x2048, 256 frames and 32 MB per call. Results come back in the chat: images as PNG/GIF, the `.tres` and atlas `.json` as text.
 
@@ -150,6 +152,8 @@ Results can also be saved to your library (free, private, counts toward your sto
 | `downscale_pixel_art` | Downscale big or AI art to a target size without mush: k-centroid (k-means per cell), dominant colour or nearest; by width or factor, optional colour limit |
 | `make_sprite_stack` | Any four-view picture to a sprite stack and a 3D voxel model, free (a picture only: nothing is generated). The sheet holds TOP (front pointing down), SIDE (front pointing left), FRONT and BACK views on a flat or transparent background, in a 1x4 row or a 2x2 grid; the views are matched by proportion and carved into a visual hull (after [danielwh2/sprite-stacking](https://github.com/danielwh2/sprite-stacking), MIT), with `round` for pots and towers, `side_nose`, `order` and `slices`. Returns a turntable GIF, the preview, the slice strip, the 8-direction sheet, the stack JSON, a Godot 4 script and the GLB, plus warnings (1 px thin parts, background enclosed in a view, views whose sizes disagree); `image` or `asset_id`, up to 2048 px a side |
 | `generate_vfx` | A pixel-art visual effect (explosion, slash, sparkle, magic burst…) drawn by code from a prompt or a recipe a previous call returned: sheet PNG, GIF, atlas and Aseprite JSON, a Godot SpriteFrames `.tres` and the recipe to tweak it; saved to your library by default |
+| `generate_sound` | Voidless Monarch procedural sound effects (114 kinds, 8-bit or high quality) as WAV, free |
+| `compose_music` | Voidless Monarch procedural game music (10 styles, loops and stingers) as WAV and MIDI, free |
 
 **Voidless Monarch (free): `generate_image` with model `free`** (no credits)
 

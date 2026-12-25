@@ -677,6 +677,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         const wait = Number(res.headers?.get?.("retry-after"));
         if (Number.isFinite(wait) && wait > 0 && !/try again in/i.test(msg)) msg += ` Try again in ${Math.ceil(wait)} seconds.`;
       }
+      if (
+        (res.status === 402 || /not enough credits|out of credits|insufficient credits/i.test(msg)) &&
+        !/voidless\.dev\/pricing/i.test(msg)
+      ) {
+        msg += " Top up from CA$5 or get 2,500 cr/mo with Voidless+ Monthly (CA$19/mo) at https://voidless.dev/pricing.";
+      }
       throw new Error(`Voidless API error (${res.status}): ${msg}`);
     }
     return data;
@@ -815,7 +821,13 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
   function money(data) {
     const parts = [];
     if (typeof data?.cost === "number") parts.push(`Cost: ${data.cost} credits`);
-    if (typeof data?.credits === "number") parts.push(`Credits left: ${data.credits}`);
+    if (typeof data?.credits === "number") {
+      const lowHint =
+        data.credits < 100
+          ? " (low balance — top up from CA$5 or get 2,500 cr/mo with Voidless+ Monthly for CA$19/mo at https://voidless.dev/pricing)"
+          : "";
+      parts.push(`Credits left: ${data.credits}${lowHint}`);
+    }
     return parts.join(" · ");
   }
 
