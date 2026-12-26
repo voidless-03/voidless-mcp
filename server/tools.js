@@ -2285,7 +2285,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "generate_3d_model",
     "Generate a textured GLB 3D model from text or image_id. 45 cr 'game' (~19k tris), 5 cr 'lq'. Next: rig_3d_model, animate_3d_model" +
       (modelSpritesOn() ? ", render_3d_sprites." : ".") +
-      " Free options: generate_image model='free' free.mode='3d' (voxels), make_sprite_stack (4-view carve).",
+      " Free options: generate_stylized_3d (PBR/rigged GLBs), generate_image model='free' free.mode='3d' (voxels), make_sprite_stack (4-view carve).",
     {
       prompt: z.string().default("").describe("Model description (required without image_id)"),
       image_id: z.number().int().optional().describe("Source image asset ID (links output)"),

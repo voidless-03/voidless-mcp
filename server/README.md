@@ -126,11 +126,11 @@ Or just the hosted connector, no key: `claude mcp add --transport http voidless 
 
 Turning a 3D move into 2D sprites is done in the app for now (the image editor's 3D view, Render): the MCP's `render_3d_sprites` is hidden.
 
-**Free game-dev tools (20 tools, no credits)**
+**Free game-dev tools (21 tools, no credits)**
 
 The same tools as [voidless.dev/tools](https://voidless.dev/tools), for any image, not just your library. Inputs are image URLs (a `cdn.voidless.dev` link from `get_asset` or a saved result works), image keys from your library (`assets/…png`, as `get_asset` lists them), or base64/data URIs, PNG or GIF, up to 2048x2048, 256 frames and 32 MB per call. Results come back in the chat: images as PNG/GIF, the `.tres` and atlas `.json` as text.
 
-Results can also be saved to your library (free, private, counts toward your storage), which gives them an asset id and `cdn.voidless.dev` URLs to pass to the next tool instead of base64 (for example `generate_vfx` → `palette_swap` → `add_outline` → `animate_sprite`). `generate_vfx` saves its effect by default (with its recipe, so it can be rendered again; `save: false` skips it); `palette_swap`, `add_outline`, `sprite_death`, `day_night_palettes`, `liquid_tiles`, `parallax_background`, `wind_sway`, `secondary_motion`, `rotate_pixel_art`, `extract_palette`, `reduce_colors`, `downscale_pixel_art`, `pack_sprite_sheet`, `slice_sprite_sheet`, `make_gif` and `make_sprite_stack` save only when you pass `save: true` (model `free` of `generate_image`: `free.save`). They run on Voidless's server: the hosted connector serves them, and the npm package forwards them there with your key (so they need a connection).
+Results can also be saved to your library (free, private, counts toward your storage), which gives them an asset id and `cdn.voidless.dev` URLs to pass to the next tool instead of base64 (for example `generate_vfx` → `palette_swap` → `add_outline` → `animate_sprite`). `generate_vfx` saves its effect by default (with its recipe, so it can be rendered again; `save: false` skips it); `palette_swap`, `add_outline`, `sprite_death`, `day_night_palettes`, `liquid_tiles`, `parallax_background`, `wind_sway`, `secondary_motion`, `rotate_pixel_art`, `extract_palette`, `reduce_colors`, `downscale_pixel_art`, `pack_sprite_sheet`, `slice_sprite_sheet`, `make_gif`, `make_sprite_stack` and `generate_stylized_3d` save only when you pass `save: true` (model `free` of `generate_image`: `free.save`). They run on Voidless's server: the hosted connector serves them, and the npm package forwards them there with your key (so they need a connection).
 
 | Tool | What it does |
 | --- | --- |
@@ -151,6 +151,7 @@ Results can also be saved to your library (free, private, counts toward your sto
 | `reduce_colors` | Reduce an image to 2-64 colours (OKLab k-means or median cut), optional ordered or Floyd-Steinberg dithering, transparency kept; before/after colour counts |
 | `downscale_pixel_art` | Downscale big or AI art to a target size without mush: k-centroid (k-means per cell), dominant colour or nearest; by width or factor, optional colour limit |
 | `make_sprite_stack` | Any four-view picture to a sprite stack and a 3D voxel model, free (a picture only: nothing is generated). The sheet holds TOP (front pointing down), SIDE (front pointing left), FRONT and BACK views on a flat or transparent background, in a 1x4 row or a 2x2 grid; the views are matched by proportion and carved into a visual hull (after [danielwh2/sprite-stacking](https://github.com/danielwh2/sprite-stacking), MIT), with `round` for pots and towers, `side_nose`, `order` and `slices`. Returns a turntable GIF, the preview, the slice strip, the 8-direction sheet, the stack JSON, a Godot 4 script and the GLB, plus warnings (1 px thin parts, background enclosed in a view, views whose sizes disagree); `image` or `asset_id`, up to 2048 px a side |
+| `generate_stylized_3d` | Voidless Monarch Stylized 3D: instant deterministic PBR + baked AO, base-free (`ground_y = 0`) GLB models on CPU, 0 credits. Rigged characters (25-bone Voidless Auto-Rigger / Mixamo-compatible skeleton incl. wrists/hands + 4 CC0 mocap clips: `idle`, `walk`, `run`, `attack`; clean and unarmed so props attach to `LeftHand`/`RightHand` in Godot, Unity, or Blender), rigged quadruped animals (25 bones + 4 CC0 clips, 12 species), plus PBR props, nature, buildings, and vehicles (`car`, `pickup_truck`, `supply_airship`, `greatsword`, `medieval_house`, `pagoda`, `oak_tree`, `cherry_tree`, and more). Returns the GLB and a PNG preview; `save: true` stores the GLB in your Voidless 3D library |
 | `generate_vfx` | A pixel-art visual effect (explosion, slash, sparkle, magic burst…) drawn by code from a prompt or a recipe a previous call returned: sheet PNG, GIF, atlas and Aseprite JSON, a Godot SpriteFrames `.tres` and the recipe to tweak it; saved to your library by default |
 | `generate_sound` | Voidless Monarch procedural sound effects (114 kinds, 8-bit or high quality) as WAV, free |
 | `compose_music` | Voidless Monarch procedural game music (10 styles, loops and stingers) as WAV and MIDI, free |
@@ -195,6 +196,7 @@ Generation tools create new content in your library; none deletes existing asset
 - "Generate a top-down grass and dirt tileset in a gameboy palette."
 - "Give me a coin pickup sound effect and a short chiptune loop for the title screen."
 - "Create a low-poly treasure chest 3D model, rig it and animate it opening."
+- "Generate a free Stylized 3D cyberpunk goblin with baked animations, or a red car grounded at zero."
 - "Carve this four-view car sheet into a sprite stack and give me the Godot script."
 - "Slice this sheet into frames, make a 2x GIF of it, and give me a Godot SpriteFrames with idle (frames 0-3) and walk (4-9)."
 
