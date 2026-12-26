@@ -183,12 +183,10 @@ function pictureOf(v) {
   return mime && /^[A-Za-z0-9+/]+={0,2}$/.test(b) ? `data:${mime};base64,${b}` : null;
 }
 
-const paletteEnum = () => z.enum([...PALETTE_IDS, ...Object.keys(PALETTE_SPELLINGS)]);
+const VALID_PALETTES = new Set([...PALETTE_IDS, ...Object.keys(PALETTE_SPELLINGS)]);
+const paletteEnum = () => z.string().refine((v) => VALID_PALETTES.has(v), "Invalid palette");
 const PALETTE_TEXT =
-  "Named palettes (fixed colours, the same as Voidless Monarch's): pico8, gameboy, nes, endesga32, endesga64, sweetie16, " +
-  "resurrect64, aap64, apollo, pear36, lospec500, steamlords, oil6, twilight5, islandjoy16, fantasy24, zughy32, cga, c64, " +
-  "zxspectrum, 1bit (common spellings like 'pico-8', 'game boy', '1-bit' work too). Moods (no fixed colours): " +
-  "black-and-white, retro, vibrant, pastel, neon, earthy, sepia, sunset, ice, dungeon, forest, desert, candy, cyberpunk.";
+  "Named (pico8, gameboy, nes, endesga32, sweetie16, aap64, c64, 1bit, etc.; common spellings work; full list in get_monarch_options) or mood (black-and-white, retro, vibrant, pastel, neon, earthy, sepia, sunset, ice, dungeon, forest, desert, candy, cyberpunk).";
 
 // generate_image's model "free" (owner, Nov 10 2026): procedural pixel art drawn by code on the hosted server
 // (free/, not in this package), no credits and no model call. This is the loose shape of its options; the
@@ -1232,14 +1230,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "list_assets",
-    "List the user's Voidless assets, newest first, to find one to animate, rotate, edit or reuse. For one asset's " +
-      "frames, image keys and world height use get_asset with its id. Free and read-only. Returns one line per " +
-      "asset (id, type, prompt, tags, frame and animation counts) and the page count.",
+    "List your Voidless assets newest first. Use get_asset for frames, keys, and world height. Free, read-only.",
     {
-      type: z.enum(["image", "sfx", "music", "video", "model"]).optional().describe("Only this asset type. Omit for every type"),
-      tag: z.string().optional().describe("Only assets whose tags contain this text, e.g. 'player'. Omit for all"),
-      page: z.number().int().min(1).default(1).describe("Page number, from 1 (default 1). The reply says how many pages there are"),
-      pageSize: z.number().int().min(1).max(100).default(25).describe("Assets per page, 1-100 (default 25)"),
+      type: z.enum(["image", "sfx", "music", "video", "model"]).optional().describe("Filter by type"),
+      tag: z.string().optional().describe("Filter by tag substring"),
+      page: z.number().int().min(1).default(1).describe("Page number (from 1)"),
+      pageSize: z.number().int().min(1).max(100).default(25).describe("Items per page (1-100)"),
     },
     readTool("List assets"),
     tool(async ({ type, tag, page, pageSize }) => {
@@ -1323,16 +1319,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "get_image_data",
-    "An asset's image as a data: URI to put straight into HTML (<img src=…> or a CSS background), for " +
-      "sandboxes that cannot load images from another site, such as Claude's HTML artifacts. For an animation " +
-      "or rotation frame it returns ONE horizontal sprite strip (all frames side by side, each size×size) plus a " +
-      "CSS snippet that plays it. Shrunk to fit a reply (small sizes are fine for sprites; scale them up in CSS " +
-      "with image-rendering: pixelated). Free.",
+    "Return an asset image (or animation strip + CSS snippet) as a data: URI for sandboxes without external image access. Shrunk to fit. Free.",
     {
       id: assetId,
-      frameId: z.number().int().optional().describe("Frame id from get_asset (an animation, rotation set or edit). Omit for the base image"),
-      imageIndex: z.number().int().optional().describe("Only this image of the frame (e.g. one facing of a rotation set) instead of the strip"),
-      size: z.number().int().min(16).max(256).default(128).describe("Pixels per image (square). Lowered automatically if the result would be too long"),
+      frameId: z.number().int().optional().describe("Frame ID (omit for base image)"),
+      imageIndex: z.number().int().optional().describe("Single image index from frame"),
+      size: z.number().int().min(16).max(256).default(128).describe("Square cell px (auto-reduced if large)"),
     },
     readTool("Get image data"),
     tool(async ({ id, frameId: fid, imageIndex, size }) => {
@@ -1413,15 +1405,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "get_asset",
-    "Show one asset in full: type, prompt, tags, base image, and every frame (animations, 8-way rotations, edits, " +
-      "layers) with its id, name, facings and image keys. Use it after list_assets or a generation, before any tool " +
-      "that takes a frame id (frameIndex, items, frameId) or an image key (referenceFile, end_frame); keys download " +
-      "at full size from https://cdn.voidless.dev/<key>, or as a data URI via get_image_data. Free and read-only. Also " +
-      "returns the world height and each frame's sprite_scale: size the asset in a game from these, never by eye.",
+    "Show an asset's metadata, base key, world height, sprite_scale, and frames (ids, facings, image keys at cdn.voidless.dev/<key>). Free, read-only.",
     {
       id: assetId,
-      frameId: z.number().int().optional().describe("Show only this frame, with every image key (long clips otherwise list just their first and last). Omit for the whole asset"),
-      preview: z.boolean().default(true).describe("Include the base image (or the frame's still) inline (default true). false = text only"),
+      frameId: z.number().int().optional().describe("Show only this frame with all image keys"),
+      preview: z.boolean().default(true).describe("Include inline preview (false = text only)"),
     },
     readTool("Get asset"),
     tool(async ({ id, frameId, preview }) => {
@@ -1609,125 +1597,72 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_image",
-    "Generate a game sprite/asset image. " +
-      "Infer every field from the request: art STYLE, colour PALETTE, " +
-      "asset TYPE, output SIZE and PERSPECTIVE; for characters also facing/pose/bodyType. Leave model out unless the user names one: " +
-      "the server then picks by size (flux2-klein, 1 credit, up to 64 px; gpt-image-2.5, 3 credits, from 96 px). Costs by model: flux2-klein 1, " +
-      "voidless-image 1, gpt-image-2.5 3, gpt-image-2.6 10 credits (a reference image makes it " +
-      "2 and uses flux2-klein). ASSET SHEETS: type 'artwork' + model 'gpt-image-2.6' + size 2048 (20 credits) or '4k' " +
-      "(30 credits) draws one big picture holding a whole matching set (e.g. 'nine fantasy RPG items in a grid, clear space " +
-      "between them, plain light background') at full resolution; cut it into one asset per item with extract_parts " +
-      "save_as 'assets' (each cut-out a 1024 sprite). Call it once per request and " +
-      "show the result; ask the user before generating again (each call spends credits). Every image is drawn in " +
-      "exactly one of Voidless's fixed style presets, and the result says which one was used and why. " +
-      `Model 'free' is Voidless Monarch (free), not AI: procedural pixel art drawn by code (free.kind: ${FREE_KINDS.join(", ")}), instant, 0 credits; ` +
-      "use it only when the user asks for free or procedural pixel art or a quick placeholder, never by default (options in `free`).",
+    "Generate a game sprite/asset image (ask before re-generating; billed per call). Omit model to auto-pick " +
+      "(flux2-klein 1 cr <=64px, gpt-image-2.5 3 cr >=96px; voidless-image 1 cr; gpt-image-2.6 10 cr, ref=2 cr). " +
+      "Asset sheets: type 'artwork' + gpt-image-2.6 + size 2048 (20 cr) or '4k' (30 cr), then extract_parts save_as 'assets'. " +
+      `Model 'free' is Voidless Monarch (free), not AI: procedural pixel art drawn by code (free.kind: ${FREE_KINDS.join(", ")}), 0 credits; ` +
+      "use only when asked for free/procedural art or placeholders, never by default.",
     {
       prompt: z
         .string()
         .max(1000)
-        .describe(
-          "The subject (max 300 chars; an asset sheet, type 'artwork' at size 2048 or '4k', up to 1000 so each item " +
-            "and its view can be named). Prefer the style/palette fields; if style is empty, a style the prompt names " +
-            "(e.g. 'watercolour frost mage', 'a cel-shaded golem') picks that preset and those words are taken out of the " +
-            "prompt, so the preset's own style words are the only ones the model sees."
-        ),
+        .describe("Subject (max 300 chars; 1000 for 2048/'4k' artwork asset sheets). Style words in prompt pick a preset when style is empty."),
       model: z
         .enum(["flux2-klein", "gpt-image-2.5", "gpt-image-2.6", "voidless-image", "free"])
         .optional()
-        .describe(
-          "Only when the user names a model. Left out, the server picks by size: flux2-klein up to 64 px, gpt-image-2.5 from 96 px. " +
-            "'voidless-image' = Voidless Image (1 credit, Voidless cloud GPUs). " +
-            "'free' = Voidless Monarch (free): procedural pixel art drawn by code, 0 credits, only when the user asks for free or procedural art."
-        ),
+        .describe("Model override (voidless-image = cloud GPUs 1 cr; free = Voidless Monarch, 0 cr, only when asked)."),
       type: z
         .enum(["object", "character", "character portrait", "artwork", "tileset", "ui"])
-        .describe(
-          "'character' = full-body sprite (uses facing/pose/bodyType); 'character portrait' = headshot; 'object' = props " +
-            "and items; 'artwork' = scenes/backgrounds; 'tileset' = a terrain tile sheet (always GPT-Image, see " +
-            "tilesetKind; below 512 it is drawn at 512 and pixelated); 'ui' = interface pieces (see uiMode)."
-        ),
-      dimension: z.enum(["2d", "top down", "isometric"]).default("2d").describe("'2d' = side view, 'top down' = overhead, 'isometric' = 2.5D"),
+        .describe("Asset kind ('character' uses facing/pose/bodyType; 'tileset' uses tilesetKind; 'ui' uses uiMode)."),
+      dimension: z.enum(["2d", "top down", "isometric"]).default("2d").describe("'2d' side, 'top down' overhead, 'isometric' 2.5D"),
       size: sizeSchema(...MONARCH_ONLY_SIZES, ...PIXEL_SIZES, TILESET_SHEET_SIZE, 512, 768, 1024, 2048, "4k")
         .default(512)
         .describe(
-          "Output px. With model 'free' (Voidless Monarch), 16, 24, 32, 48 or 64 is the level of detail for every 2D kind (a character 16, 24 or 32: a 48 or a 64 is drawn at 32): drawn at that size, more detail the bigger (16 and 24 are model 'free' only). " +
-            "32, 48, 64, 96, 128, 192, 256 and 384 give pixel art; 512 for every other style; 768 for a sharper smooth sprite (drawn at 1024, stored at 768); 1024 for high-res (Voidless+ only, as are 2048 and '4k'). " +
-            "144 is ONLY for type 'tileset' with tilesetKind 'platformer' (the side-view 3x3 sheet): nine 48 px pixel-art tiles (96 gives 32 px tiles, 192 gives 64 px). 2048 and '4k' are " +
-            "ASSET-SHEET sizes, only for type 'artwork' with model 'gpt-image-2.6' in a smooth (not pixel) style: 2048 = " +
-            "2048x2048 (aspect '16:9': 2560x1440), '4k' = 2880x2880 (aspect '16:9': 3840x2160), kept at that size. For a " +
-            "set of matching assets to cut apart with extract_parts save_as 'assets'."
+          "Output px. Model 'free': 16, 24, 32, 48 or 64 is the level of detail (16/24 free only; chars max 32). " +
+            "Pixel: 32-384; smooth: 512, 768; 1024 for high-res (Voidless+ only, as are 2048 and '4k'). " +
+            "144 is ONLY for type 'tileset' platformer (3x3, 48 px tiles). 2048/'4k' = gpt-image-2.6 artwork sheets."
         ),
       style: z
         .string()
         .default("")
-        .describe(
-          "Style preset: pixel-art, cartoon, cel-shading, flat, hand-drawn, paper-cutout, comic-book, anime, watercolor, " +
-            "low-poly, 3d-render, claymation, photorealistic, voxel. Always ends up as one of these: another value is " +
-            "mapped to the nearest preset ('watercolour', '8-bit', 'realistic'), or the default if none fits. Empty = the " +
-            "preset the prompt names, at 512/1024 for non-pixel styles (at 32-384 the result is pixel art); otherwise " +
-            "pixel art below 512, cartoon at 512/1024."
-        ),
+        .describe("Preset: pixel-art, cartoon, cel-shading, flat, hand-drawn, paper-cutout, comic-book, anime, watercolor, low-poly, 3d-render, claymation, photorealistic, voxel. Empty = prompt/default."),
       palette: paletteEnum()
         .default("none")
-        .describe(
-          "Colour-scheme preset, independent of style. 'none' = the palette the prompt names (e.g. 'in a neon palette', " +
-            "'endesga 32 knight', 'greyscale'), else the style's own colours. " + PALETTE_TEXT + " Pixel art (32-384 px, " +
-            "or a pixel style) is held to a named palette's exact colours (the ones the art uses most, up to 32; nes 16 " +
-            "of its 55), black-and-white to 5 greys and sepia to 8; the other moods cap the colours (12-16). Edits, " +
-            "rotations and animations of the asset keep its palette. There is no colour-count setting: Voidless picks it by size."
-        ),
-      facing: z.enum(["forward", "right"]).default("forward").describe(
-        "Characters in '2d' or 'isometric': front view or side profile. Side profiles rotate best. Not used for " +
-          "dimension 'top down' (drawn from above whatever the facing), where it is left out"
-      ),
+        .describe(`'none' = prompt/style colours. ${PALETTE_TEXT} Held exact for pixel art (moods cap 12-16).`),
+      facing: z.enum(["forward", "right"]).default("forward").describe("2d/isometric characters. Not used for dimension 'top down'."),
       pose: z
         .enum(["idle", "tpose"])
         .default("idle")
-        .describe(
-          "Characters, front or side view: 'idle' = relaxed stance with the arms down — the default, for animation " +
-            "sets, rotations and almost everything. 'tpose' = arms held straight out — ONLY when the user asks for a " +
-            "T-pose (e.g. to rig the character in the skeleton editor). Not used for dimension 'top down', where it is left out."
-        ),
-      bodyType: z.enum(["humanoid", "quadruped"]).default("humanoid").describe("Characters: body plan"),
+        .describe("Characters (not top down): 'idle' default, 'tpose' only for rigging."),
+      bodyType: z.enum(["humanoid", "quadruped"]).default("humanoid").describe("Character body plan"),
       tilesetKind: z
         .enum(["platformer", "blob17", "wang"])
         .optional()
-        .describe(
-          "type 'tileset' only: 'platformer' = side-view 3x3 ground sheet (default for 2d); 'wang' = top-down two-terrain " +
-            "4x5 auto-tile sheet in the free Tileset Generator's layout (default for top down; name both terrains, e.g. " +
-            "'a cobblestone path in grass'), every edge matched so any arrangement tiles seamlessly; 'blob17' = top-down " +
-            "17-piece sheet of one terrain on transparent. Top-down sheets have 256 px tiles; a pixel size returns pixel tiles at that size (up to 256)"
-        ),
+        .describe("tileset only: 'platformer' 3x3 side, 'wang' 4x5 two-terrain autotile, 'blob17' 17-piece single terrain."),
       aspect: z
         .enum(["1:1", "16:9"])
         .default("1:1")
-        .describe("type 'artwork' at size 512, 1024, 2048 or '4k' only: '16:9' for a backdrop, scene or game background (1344x756 at 1024, 672x378 at 512; pixel-art styles come out on a 4 px grid, 672x376 at 512; 2560x1440 at 2048, 3840x2160 at '4k'). Smaller sizes, Retro Diffusion and everything that is not artwork are always 1:1"),
+        .describe("artwork >=512 px only ('16:9' for backdrops/widescreen sheets)."),
       uiMode: z
         .enum(["graphic", "title", "text"])
         .default("graphic")
-        .describe("type 'ui' only: 'graphic' = button/panel/HUD piece, 'title' = game-title wordmark spelling the prompt, 'text' = plain label spelling the prompt"),
+        .describe("ui only: 'graphic', 'title', or 'text'."),
       seed: z.number().int().min(0).default(0).describe("RNG seed (0 = random)"),
-      referenceImage: z.string().default("").describe("Voidless+ only. Optional raw base64 image (no data: prefix) to base the result on. With model 'free' (any plan, 0 credits): a picture Monarch reads and draws its own pixel art or voxel model of (an https URL or data: URI also works there)"),
+      referenceImage: z.string().default("").describe("Voidless+ only. Raw base64 ref image (model 'free': URL/data URI OK, 0 cr)."),
       styleImage: z
         .string()
         .default("")
-        .describe(
-          "Voidless+ only. Optional image whose art style to copy: an image key from one of your assets (get_asset lists them, e.g. " +
-            "assets/64/images/<id>.png) or its cdn.voidless.dev URL. The server loads it at full resolution. Prefer " +
-            "this (or styleAssetId) over base64: get_image_data only returns a small thumbnail. With gpt-image-2.6 " +
-            "the picture itself is shown to the model; other models get a description of its style"
-        ),
+        .describe("Voidless+ only. Image key or cdn.voidless.dev URL whose style to copy (prefer over base64)."),
       styleAssetId: z
         .number()
         .int()
         .optional()
-        .describe("Voidless+ only. Optional: the id of one of your image assets whose art style to copy (its main image, full resolution). Same as passing its image key as styleImage"),
+        .describe("Voidless+ only. Asset ID whose style to copy."),
       styleId: z
         .number()
         .int()
         .optional()
-        .describe("Voidless+ only. Optional: one of your saved styles (list_styles gives their ids), the same as picking it in the app. Leave styleImage and styleAssetId empty with it"),
+        .describe("Voidless+ only. Saved style ID from list_styles."),
       free: freeOptions,
     },
     writeTool("Generate image"),
@@ -1798,22 +1733,15 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "edit_image",
-    "Change an existing image asset with a written instruction (recolour it, add a hat, fix a detail); the edit " +
-      "is added to that asset as a new frame and the original stays. For a new picture use generate_image; for a " +
-      "pixel version at another size use resize_sprite. 5 credits on every call (each call makes and bills another " +
-      "edit; refunded if it fails); a slow run returns a job for check_generation. Returns the new frame's id and " +
-      "image key, which referenceFile on rotate_sprite, animate_sprite or another edit_image call takes.",
+    "Edit an image asset via text instruction (adds a new frame; original kept). 5 cr (voidless-image 1 cr); refunded on failure. Returns frame id + image key.",
     {
       id: assetId,
-      prompt: z.string().describe("The change to make, as one instruction, e.g. 'make the cloak dark red' or 'give him a straw hat'. Unmentioned parts are kept"),
+      prompt: z.string().describe("One edit instruction (unmentioned parts kept)"),
       referenceFile,
       frameId,
-      images: z.array(z.string()).max(4).default([]).describe("Optional extra reference images: image keys from any of your assets (get_asset lists them), or their cdn.voidless.dev URLs. Other links are refused: upload the picture first"),
-      remove_bg: z.boolean().default(true).describe("Remove the background from the result, as the app's editor does. Set false for artwork or a scene that should keep its background"),
-      model: z.enum(["p-image", "gpt-image-2.5", "flux2-klein", "voidless-image"]).default("p-image").describe(
-        "The edit model, as the app's Edits setting offers: p-image (default, 5 credits), gpt-image-2.5 (5), " +
-          "flux2-klein (5), or voidless-image (1 credit, Voidless cloud GPUs). Only when the user names one"
-      ),
+      images: z.array(z.string()).max(4).default([]).describe("Extra ref asset keys or cdn.voidless.dev URLs"),
+      remove_bg: z.boolean().default(true).describe("Cut out background (false for scenes/artwork)"),
+      model: z.enum(["p-image", "gpt-image-2.5", "flux2-klein", "voidless-image"]).default("p-image").describe("p-image (default, 5 cr), gpt-image-2.5 (5), flux2-klein (5), voidless-image (1)"),
     },
     writeTool("Edit image"),
     tool(async (args) => framesResult(await apiPost("/generate/image-edit", args), args.id, "Edit"))
@@ -1821,18 +1749,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "make_normal_map",
-    "Make a normal map for an image asset, for 2D lights in a game engine: which way each pixel faces, so a " +
-      "moving light shades it. The shape comes from a depth model, the drawn detail from the picture. PNG at the " +
-      "picture's own size, OpenGL style (green = up: Godot and Unity read it as is; flip green for Unreal). " +
-      "Pass frameId (from get_asset) for an edit, or an animation (one map per frame); leave it out for the " +
-      "image itself. Free.",
+    "Generate an OpenGL normal map PNG for an image asset or frame (green=up: Godot/Unity ready; flip for Unreal). Free.",
     {
       id: assetId,
-      frameId: z
-        .number()
-        .int()
-        .optional()
-        .describe("Optional: the frame (an edit or an animation, from get_asset) to make it for. Empty = the image itself."),
+      frameId: z.number().int().optional().describe("Frame ID (omit for base image)"),
     },
     writeTool("Make normal map"),
     tool(async ({ id, frameId: fid }) => {
@@ -1854,12 +1774,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "make_glow_map",
-    "Make a glow map from an edit that switched lights on (or made a night version with lights glowing): the " +
-      "light the edit added over the picture it came from, on transparency, for an additive or emissive layer in " +
-      "a game. Same size as the picture. Pass the edit's frameId (from get_asset). Free.",
+    "Generate an additive/emissive glow map from an edit frame that added lights. Free.",
     {
       id: assetId,
-      frameId: z.number().int().describe("The edit (a frame from get_asset) whose light to keep"),
+      frameId: z.number().int().describe("Edit frame ID from get_asset"),
     },
     writeTool("Make glow map"),
     tool(async ({ id, frameId: fid }) => {
@@ -1880,16 +1798,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "rotate_sprite",
-    "Turn a sprite into an 8-way set (front, back, sides and diagonals) in one pass. The result is a " +
-      "'rotations - 8-way' frame whose facings line up with its images; pass those to generate_animation_set " +
-      "to animate each direction. Works best from a side-profile sprite. 20 credits (or 1 credit with model 'voidless-image').",
+    "Generate an 8-way rotation set from a sprite (best from side profile). 20 credits (voidless-image: 1 credit).",
     {
       id: assetId,
       referenceFile,
       frameId,
-      model: z.enum(["gpt-image-2.5", "voidless-image"]).default("gpt-image-2.5").describe(
-        "Rotation model: gpt-image-2.5 (default, 20 credits) or voidless-image (1 credit, Voidless cloud GPUs)"
-      ),
+      model: z.enum(["gpt-image-2.5", "voidless-image"]).default("gpt-image-2.5").describe("gpt-image-2.5 (20 cr) or voidless-image (1 cr)"),
     },
     writeTool("Rotate sprite (8-way)"),
     tool(async (args) => framesResult(await apiPost("/generate/image-rotations", args), args.id, "8-way rotation"))
@@ -1897,23 +1811,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "extract_parts",
-    "Cut an image into its separate pieces. Two uses: (1) a sheet of game items (characters, props, trees...) " +
-      "into one NEW asset per item (the default, save_as 'assets'): each item at its own proportions, framed on " +
-      "a square at the sheet's size (1024 for a 2048/4k asset sheet from generate_image, cut from the " +
-      "full-resolution sheet) " +
-      "like a generated sprite (filling the frame), named after the item, a character or an object, in the " +
-      "sheet's projects and style. " +
-      "Those are generated images like any other: rotate_sprite, animate_sprite, generate_animation_set and " +
-      "resize_sprite all take them; (2) a character sprite into body parts (head, torso, arms, legs...) as " +
-      "'layer' frames on that asset, for rigging or cut-out animation: pass save_as 'frames'. 50 credits either " +
-      "way. Frames: call get_asset afterwards for their ids.",
+    "Cut a sheet into separate new assets (save_as 'assets', default; 1024px from 2048/4k sheets) or a character into rig layer frames (save_as 'frames'). 50 credits.",
     {
       id: assetId,
-      prompt: z.string().default("").describe("Optional: which parts to cut out. Empty = every separate item (assets) or the standard rig parts (frames)"),
-      save_as: z.enum(["assets", "frames"]).default("assets")
-        .describe("assets = each piece saved as its own new asset (default); frames = body-part layer frames on this asset, for rigging"),
-      asset_type: z.enum(["auto", "character", "object"]).default("auto")
-        .describe("save_as 'assets' only: the new assets' type. auto = character when the item's name is one (hero, golem, slime, wolf...), else object"),
+      prompt: z.string().default("").describe("Parts to cut (empty = auto)"),
+      save_as: z.enum(["assets", "frames"]).default("assets").describe("assets = new assets; frames = body-part layers"),
+      asset_type: z.enum(["auto", "character", "object"]).default("auto").describe("save_as 'assets' type"),
       referenceFile,
       frameId,
     },
@@ -1926,16 +1829,13 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   // Asset sets (docs/features/asset-sets.md): sheets drawn in the game's camera view, cut, tagged and checked.
   const assetSetItem = z.object({
-    name: z.string().min(1).max(80).describe("What it is, e.g. 'knight', 'ice golem', 'treasure chest'"),
-    kind: z.enum(["character", "object", "tile"]).optional()
-      .describe("character (rotated and animated), object (a prop) or tile. Omitted: guessed from the name"),
-    body: z.enum(["humanoid", "quadruped", "blob", "flying"]).optional()
-      .describe("Characters: body plan (a wolf is quadruped, a slime blob, a bat flying). Omitted: guessed"),
-    notes: z.string().max(240).optional().describe("Optional details: colours, outfit, what it holds"),
-    shape: z.enum(["tall", "wide", "square"]).optional().describe("Optional: how it fits a cell (a tree is tall, a cart wide). Omitted: guessed"),
-    size: z.number().min(0.05).max(50).optional()
-      .describe("Its height in the game world, as a multiple of the set's reference character (the hero = 1): a boss golem 2.5, a slime 0.5, a door 1.2. Wins over the height the sheet draws (sheets often draw a boss barely bigger than the hero). Give it whenever relative size matters"),
-    reference: z.boolean().optional().describe("This item is the set's unit of height (default: the first humanoid character)"),
+    name: z.string().min(1).max(80).describe("Item name"),
+    kind: z.enum(["character", "object", "tile"]).optional().describe("Omitted = guessed"),
+    body: z.enum(["humanoid", "quadruped", "blob", "flying"]).optional().describe("Character body plan"),
+    notes: z.string().max(240).optional().describe("Extra details"),
+    shape: z.enum(["tall", "wide", "square"]).optional().describe("Cell fit"),
+    size: z.number().min(0.05).max(50).optional().describe("World height relative to reference char (=1)"),
+    reference: z.boolean().optional().describe("Height reference unit"),
   });
   async function assetSetResult(data, label) {
     const content = [{ type: "text", text: assetSetText(data, APP_URL) }];
@@ -1952,27 +1852,16 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_asset_set",
-    "Make a whole matching game art set in the game's CAMERA VIEW: characters, props and tiles drawn on 2048 " +
-      "GPT-Image 2.6 sheets, cut into one asset per item, each tagged with the view's dimension and facing so " +
-      "rotate_sprite and the animation tools use the right angle. view: 'platformer' (side profile facing right, eye " +
-      "level), 'topdown' (classic RPG, ~45° camera, characters head-on and symmetrical), 'topdown-overhead' (straight " +
-      "down), 'isometric'. Items are planned onto sheets (about 3-4 characters, 4-6 objects or 3 tall props a sheet; " +
-      "the first sheet, or style_asset_id, is the style every later sheet copies at full resolution). Cost: 20 a " +
-      "sheet + 10 a cut; pass estimate_only to see the plan and price first. Every piece gets a free view check " +
-      "(head-on for top-down, a profile for platformer) and failures are reported with a redraw offer; nothing else " +
-      "is spent (no rotations or animations). Voidless+ only. Returns set_id: add_to_asset_set adds to it later. " +
-      "Every piece gets a world_height in heights of the set's reference character (the first humanoid, or the item " +
-      "marked reference), measured on the sheet before the cut-outs are reframed, or the item's own `size` when given. " +
-      "In a game, size every piece from world_height and the export's scale data (export_godot_spriteframes with " +
-      "asset_id), never by guessing from the image size: all cut-outs are framed to the same pixel height.",
+    "Generate a matching set of characters/props/tiles on 2048 gpt-image-2.6 sheets in one camera view, cut into assets with world_height + free view check. " +
+      "Voidless+ only; 20 cr/sheet + 10 cr/cut (estimate_only previews price free). Returns set_id for add_to_asset_set.",
     {
-      view: z.enum(["platformer", "topdown", "topdown-overhead", "isometric"]).describe("The game's camera view"),
-      items: z.array(assetSetItem).min(1).max(24).describe("Everything the set needs, e.g. [{name:'knight'}, {name:'frost wolf', body:'quadruped'}]"),
-      style: z.string().default("cartoon").describe("Style preset (smooth styles: cartoon, cel-shading, flat, hand-drawn, anime, watercolor, comic-book, 3d-render, ...). Not pixel art: resize_sprite the pieces afterwards"),
-      style_words: z.string().max(300).optional().describe("Optional extra style words for every sheet, e.g. 'muted colours, matte shading, medium outlines'"),
-      palette: paletteEnum().default("none").describe(`Colour palette for every sheet. ${PALETTE_TEXT}`),
-      style_asset_id: z.number().int().optional().describe("Optional: an existing sheet (or any image asset) whose style the whole set copies, at full resolution"),
-      estimate_only: z.boolean().default(false).describe("true = only the sheet plan and the price; nothing is drawn or charged"),
+      view: z.enum(["platformer", "topdown", "topdown-overhead", "isometric"]).describe("Camera view"),
+      items: z.array(assetSetItem).min(1).max(24).describe("Items to generate"),
+      style: z.string().default("cartoon").describe("Smooth style preset (resize_sprite after for pixel art)"),
+      style_words: z.string().max(300).optional().describe("Extra style words"),
+      palette: paletteEnum().default("none").describe(PALETTE_TEXT),
+      style_asset_id: z.number().int().optional().describe("Asset ID whose style every sheet copies"),
+      estimate_only: z.boolean().default(false).describe("Preview plan/price only (free)"),
     },
     writeTool("Generate asset set"),
     tool(async (args) => assetSetResult(await apiPost("/generate/asset-set", { ...args, palette: paletteIdOf(args.palette) }), "Asset set"))
@@ -1980,24 +1869,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "add_to_asset_set",
-    "Add new pieces to an existing asset set from generate_asset_set, drawn in the same view, style preset, style " +
-      "words, palette and style sheet, or (redraw_failed) redraw the pieces that failed their view check or were " +
-      "not cut out. For a new set in another view or style use generate_asset_set; for one loose image, generate_image. " +
-      "Voidless+ only; 20 credits a sheet + 10 a cut on every call (estimate_only shows the plan and price free), and " +
-      "a long run returns a job for check_generation. Returns each new piece's asset ID, tags and world_height (in the " +
-      "set's reference-character heights: give `size` on items whose size matters) and a redraw offer for any failures.",
+    "Add items to an existing generate_asset_set or redraw failed pieces (redraw_failed). Voidless+ only; 20 cr/sheet + 10 cr/cut (estimate_only free).",
     {
-      set_id: z.number().int().describe("The set's id: generate_asset_set's set_id, which is its first sheet's asset id"),
-      items: z
-        .array(assetSetItem)
-        .max(24)
-        .default([])
-        .describe("New items for the set, 0-24, same shape as generate_asset_set's items. May be empty when redraw_failed is true"),
-      redraw_failed: z
-        .boolean()
-        .default(false)
-        .describe("true = also redraw, on a small sheet in the set's style, the pieces that failed the view check or went missing (default false)"),
-      estimate_only: z.boolean().default(false).describe("true = return only the sheet plan and the price; nothing is drawn or charged (default false)"),
+      set_id: z.number().int().describe("set_id from generate_asset_set"),
+      items: z.array(assetSetItem).max(24).default([]).describe("0-24 new items"),
+      redraw_failed: z.boolean().default(false).describe("Redraw failed/missing pieces"),
+      estimate_only: z.boolean().default(false).describe("Preview plan/price only (free)"),
     },
     writeTool("Add to asset set"),
     tool(async (args) => assetSetResult(await apiPost("/generate/asset-set", args), "Asset set"))
@@ -2005,19 +1882,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "upload_image",
-    "Save an image the user already has (drawn, bought or made in another tool) as a new image asset in their " +
-      "Voidless library, so edit_image, rotate_sprite and animate_sprite can work on it. To clean up a messy sprite " +
-      "or a video on the way in use clean_up_sprite; for a 3D model, upload_3d_model. Free, but each call saves " +
-      `another copy. Pictures that are not a square of ${PIXEL_SIZE_TEXT}, 512, 768 or 1024 px are centred on the ` +
-      "smallest that holds them with transparent padding (scaled down to 1024 if larger); returns the asset ID and says so.",
+    `Upload an image into your library (free). Non-square inputs pad onto ${PIXEL_SIZE_TEXT}, 512, 768 or 1024 px.`,
     {
-      url: z.string().optional().describe("Public http(s) link to the image. Preferred: a long base64 string is easy to garble. Give url or image, not both"),
-      image: z.string().optional().describe("Base64 image instead of url (a data: prefix is stripped automatically). Give url or image, not both"),
-      type: z
-        .enum(["object", "character", "character portrait", "artwork", "tileset", "ui"])
-        .default("character")
-        .describe("What the picture is (default 'character'), with the same meanings as generate_image's type"),
-      remove_bg: z.boolean().default(false).describe("Remove the background on upload (default false). Set true for a sprite on a solid background"),
+      url: z.string().optional().describe("Public http(s) URL (preferred)"),
+      image: z.string().optional().describe("Base64 image (instead of url)"),
+      type: z.enum(["object", "character", "character portrait", "artwork", "tileset", "ui"]).default("character").describe("Asset type"),
+      remove_bg: z.boolean().default(false).describe("Strip solid background"),
     },
     writeTool("Upload image"),
     tool(async ({ image, url, ...rest }) => {
@@ -2029,18 +1899,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "pixelate_image",
-    "Convert an image to pixel art at a target size, with the colour count picked for that size. The PNG comes " +
-      "back inline and is NOT saved to the user's library, so it has no asset ID. For a messy sprite or a video use " +
-      "clean_up_sprite (saved, background removed); for a Voidless asset with its animations use resize_sprite (free). " +
-      "1 credit on every call (each call bills again).",
+    "Pixelate an image (inline PNG, not saved; 1 cr). Use clean_up_sprite for messy sprites/videos or resize_sprite for Voidless assets.",
     {
-      image: z.string().describe(
-        "The source image: an image key from one of your assets (as get_asset lists it), a public http(s) link " +
-          "(a cdn.voidless.dev URL works), or base64 (a data: prefix is stripped automatically). Prefer a key or a link: " +
-          "a long base64 string is easy to garble"
-      ),
+      image: z.string().describe("Asset key, http(s) URL, or base64"),
       size: sizeSchema(...PIXEL_SIZES, 512, 768, 1024).default(64)
-        .describe(`Output size in px (square, default 64): ${PIXEL_SIZE_TEXT}, or 512 and 1024, drawn on a real 4x grid (128 / 256 art pixels). Smaller sizes give chunkier pixels and fewer colours`),
+        .describe(`Output px: ${PIXEL_SIZE_TEXT}, 512, 768 or 1024`),
     },
     writeTool("Pixelate image"),
     tool(async ({ image, ...rest }) => {
@@ -2056,21 +1919,14 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "clean_up_sprite",
-    "Make a sprite or a short animation made ANYWHERE (another AI tool, an artist, a screen recording) " +
-      "game-ready with Voidless's own clean-up: background removed with stray pieces checked (sparks and dust " +
-      "kept, smudges removed); pixel art put on a real pixel grid with one palette and stray pixels fixed. A 1-5 s " +
-      "video comes back as 16 frames: kind 'loop' cuts the cleanest loop (walk, run, idle), 'once' keeps the " +
-      "whole move (attack, jump). Saved to the user's library. Give the file as a public URL (best for videos) or " +
-      "base64. 1 free run a day (10 on Voidless+), then 1 credit an image, 2 a video. For a quick pixel-art " +
-      "version of an already clean image, pixelate_image is enough.",
+    "Clean up an external sprite or 1-5s video (BG removal, stray check, grid/palette lock; videos -> 16 frames). Saved to library. 1 free/day (10 Voidless+), else 1 cr/img, 2 cr/video.",
     {
-      url: z.string().optional().describe("Public http(s) link to the image or video. Use this for videos"),
-      file: z.string().optional().describe("Base64 file instead of url (a data: prefix is stripped automatically)"),
-      kind: z.enum(["image", "video"]).optional().describe("What the file is. Inferred from the url's extension when omitted"),
-      style: z.enum(["pixel", "smooth"]).default("pixel").describe("pixel = pixel art at 32-1024; smooth = clean cut-out at 512, 768 or 1024"),
-      size: sizeSchema(...PIXEL_SIZES, 512, 768, 1024).optional()
-        .describe(`Output size. Pixel: ${PIXEL_SIZE_TEXT}, 512 or 1024 (default 64); smooth: 512 (default), 768 or 1024`),
-      motion: z.enum(["loop", "once"]).default("loop").describe("Video only: loop = find the cleanest loop; once = keep the whole clip"),
+      url: z.string().optional().describe("Public URL (best for videos)"),
+      file: z.string().optional().describe("Base64 file (instead of url)"),
+      kind: z.enum(["image", "video"]).optional().describe("Inferred from url if omitted"),
+      style: z.enum(["pixel", "smooth"]).default("pixel").describe("pixel (32-1024) or smooth (512/768/1024)"),
+      size: sizeSchema(...PIXEL_SIZES, 512, 768, 1024).optional().describe(`Pixel: ${PIXEL_SIZE_TEXT}, 512 or 1024; smooth: 512, 768, 1024`),
+      motion: z.enum(["loop", "once"]).default("loop").describe("Video: loop or once"),
     },
     writeTool("Clean up sprite"),
     tool(async ({ url, file, kind, style, size, motion }) => {
@@ -2110,27 +1966,16 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   // Room for big moves (image-api fit to room): a character that fills its frame is shrunk a little,
   // inside the same frame, so kicks and falls don't run off the edge.
-  const room = z.enum(["auto", "on", "off"]).default("auto").describe(
-    "Room for big moves. auto: a big move (a kick, a special, a fall, a jump) on a character that fills its " +
-      "frame is drawn on a bigger canvas at the character's own size, so nothing is cut off. on: draw it a " +
-      "little smaller in the same frame instead. off: neither"
-  );
+  const room = z.enum(["auto", "on", "off"]).default("auto").describe("Room for big moves (auto/on/off)");
 
   server.tool(
     "animate_sprite",
-    "Animate one sprite into a single 16-frame clip from a description of the motion. Only for one clip: " +
-      "several facings of one character (its rotation views, one action in every direction) or several moves " +
-      "go through generate_animation_set, which decides room and size once for every facing so they come out " +
-      "one size; separate animate_sprite calls per facing do not match. 20 credits per clip.",
+    "Animate one sprite into 16 frames (20 cr). Use generate_animation_set for multiple facings/moves so sizes match.",
     {
       id: assetId,
-      prompt: z.string().describe("The motion, e.g. 'walk cycle', 'swings sword overhead'"),
+      prompt: z.string().describe("Motion description"),
       referenceFile,
-      end_frame: z.string().default("").describe(
-        "Optional image for the clip to end on: an image key from any of your assets (get_asset lists them), or its " +
-          "cdn.voidless.dev URL, e.g. the start image to loop, or another sprite's pose. Empty = free ending. An end " +
-          "image of another size is scaled to the start image's; one of a very different shape is refused (nothing charged)"
-      ),
+      end_frame: z.string().default("").describe("Optional end frame asset key or cdn.voidless.dev URL"),
       frameId,
       room,
     },
@@ -2164,17 +2009,15 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "animate_with_3d_motion",
-    "Animate a 2D character sprite into 16 transparent RGBA frames in one pass using a 3D skeleton motion. " +
-      "Pass presetRig + presetMove (20 credits, call list_motion_presets for the 55 built-in moves), OR customMove for any custom 3D action like 'backflip' (20 cr to create the 3D move + 20 cr to animate = 40 credits). " +
-      "Supports 8-way camera yaw (0=S, 45=SE, 90=E side, 135=NE, 180=N, 225=NW, 270=W, 315=SW) and pitch (0=Side, 30=3/4 Iso, 60=Top-Down).",
+    "Animate a 2D sprite into 16 RGBA frames from a 3D skeleton move: presetRig + presetMove (20 cr, see list_motion_presets) or customMove (+20 cr = 40 cr).",
     {
       id: assetId,
-      presetRig: z.enum(["humanoid", "quadruped", "winged", "arachnid"]).default("humanoid").describe("3D skeleton rig type"),
-      presetMove: z.string().optional().describe("Built-in 3D preset id (e.g. 'walk', 'run', 'kick', 'attack', 'jump', 'idle', 'die', 'fly', 'gallop'). Omit if using customMove."),
-      customMove: z.string().optional().describe("Custom 3D move description when no built-in preset fits (e.g. 'backflip'). Costs +20 credits."),
-      yaw: z.number().default(90).describe("Camera yaw in degrees: 0=S, 45=SE, 90=E (side), 135=NE, 180=N, 225=NW, 270=W, 315=SW"),
-      pitch: z.number().default(0).describe("Camera pitch in degrees: 0=Side, 30=3/4 Iso, 60=Top-Down"),
-      prompt: z.string().default("").describe("Optional extra style/detail note, e.g. 'keep the glowing sword in right hand'"),
+      presetRig: z.enum(["humanoid", "quadruped", "winged", "arachnid"]).default("humanoid").describe("Skeleton rig"),
+      presetMove: z.string().optional().describe("Preset move id (omit with customMove)"),
+      customMove: z.string().optional().describe("Custom move description (+20 cr)"),
+      yaw: z.number().default(90).describe("Yaw deg: 0=S, 45=SE, 90=E, 135=NE, 180=N, 225=NW, 270=W, 315=SW"),
+      pitch: z.number().default(0).describe("Pitch deg: 0=Side, 30=Iso, 60=Top-Down"),
+      prompt: z.string().default("").describe("Extra style/detail note"),
     },
     writeTool("Animate with 3D motion"),
     tool(async ({ id, presetRig, presetMove, customMove, yaw, pitch, prompt }) => {
@@ -2252,55 +2095,29 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
   );
 
   const pick = z.object({
-    assetId: z.number().int().describe("Asset to animate"),
-    frameIndex: z.number().int().nullable().optional().describe("Frame id from get_asset (e.g. an 8-way rotation frame). Omit for the asset's base image"),
-    imageIndex: z.number().int().optional().describe("Which image of that frame (for a rotation frame: the facing's position in its facings list)"),
-    base: z.boolean().optional().describe("true = the asset's original base image, counted as the 'down' (front) facing. Only for sprites drawn facing the camera"),
+    assetId: z.number().int().describe("Asset ID"),
+    frameIndex: z.number().int().nullable().optional().describe("Frame ID (omit for base)"),
+    imageIndex: z.number().int().optional().describe("Facing index in frame"),
+    base: z.boolean().optional().describe("Use base image as 'down' facing"),
   });
 
   server.tool(
     "generate_animation_set",
-    "Generate several animations in one job, one clip per animation, all run in parallel. For several facings " +
-      "of one character (its rotation views) use this, not one animate_sprite call per facing: the set decides " +
-      "room and size once for every facing, so they come out one size. Ways to use it:\n" +
-      "1. A PRESET on one or more sprites: platformer-character (idle, walk, run, jump, attack-1, death, hurt) or " +
-      "a top-down set (topdown-walk/run/dash/attack/idle: 8 directions; topdown-idle-4: the 4 cardinals only). Every sprite gets EVERY " +
-      "action of the preset: topdown-run on one image makes all 8 runs (8 clips), not one. For one clip, pass no " +
-      "preset and type the action (way 3).\n" +
-      "2. A PRESET across an 8-way rotation set: one item per facing, {assetId, frameIndex:<rotation frame id>, " +
-      "imageIndex:i} where i is the facing's position in the frame's facings list, and every facing gets its own " +
-      "directional clip (walk-left from the left-facing image, …). If the facings list has no 'down' (the sprite " +
-      "was drawn facing the camera), add {assetId, base:true} as 'down'. If it already has 'down' (a side-view " +
-      "sprite), use only the rotation's own images: the base is the side view, not the front. For topdown-idle-4 " +
-      "pick only the 4 cardinals (down, right, up, left). The left, up-left and down-left clips are mirrored " +
-      "from their right-side twins in the same rotation set, for free; set flipFacings false to animate them too.\n" +
-      "3. No preset, a typed action: one clip per image. A list of actions makes one clip per action (up to 6): " +
-      "'name: description' separated by semicolons names each clip (e.g. 'attack-2: an overhead slash; block: " +
-      "raise the sword to guard'); for one image a plain 'idle, run, jump' also works. Several actions on several " +
-      "images: every image gets every action.\n" +
-      "Cost: see get_animation_presets for the current price (20 credits per clip); " +
-      "the plan below states the exact total. Mirrored clips are free and " +
-      "clips that fail are refunded. Clips that come back to " +
-      "their start (idle, walk, run, attack, jump, hurt, dash) end on their own first frame, so they loop; one-off " +
-      "clips such as a death do not. Clips are added to their source asset as frames named after the action.\n" +
-      "Price check: without expectedCost this only shows the plan (the clips it would make and the total) and charges " +
-      "nothing; show it to the user, then call again with expectedCost set to that total. A plan that would charge " +
-      "anything else is refused, with nothing charged.",
+    "Generate several animations in parallel at one consistent size (always use for multi-facing/multi-move sets). " +
+      "Use a preset (platformer-character, topdown-walk/run/dash/attack/idle, topdown-idle-4) on sprites or a rotation set " +
+      "(use facings='rotation' for one sprite's 8-way/4-way rotation; left side mirrored free), OR pass typed actions in prompt " +
+      "('name: description; ...', up to 6). 20 cr/clip (see get_animation_presets); mirrored clips free, failures refunded. " +
+      "Omit expectedCost to get the free plan/price first; re-call with expectedCost to run.",
     {
-      items: z.array(pick).min(1).max(12).describe("Images to animate, in order"),
-      expectedCost: z.number().int().min(0).optional().describe("The total in credits the user confirmed from the plan. Omit to get the plan first (free)"),
+      items: z.array(pick).min(1).max(12).describe("Images to animate"),
+      expectedCost: z.number().int().min(0).optional().describe("Confirmed total credits (omit = free plan)"),
       preset: z
         .enum(["platformer-character", "topdown-walk", "topdown-run", "topdown-dash", "topdown-attack", "topdown-idle", "topdown-idle-4"])
         .optional()
-        .describe("Named set of actions (see get_animation_presets)"),
-      prompt: z.string().default("").describe("Without a preset: the actions to make, as 'name: description' separated by semicolons. With one: optional extra direction for every clip"),
-      facings: z.enum(["rotation"]).optional().describe(
-        "'rotation' with ONE item and a topdown-* preset: run it on that sprite's 8-way rotation (its newest, or the " +
-          "item's frameIndex), one clip per facing with the left side mirrored, as the app's Animation set does with " +
-          "nothing picked. Saves listing every facing as an item (way 2). Without it a top-down preset on one image " +
-          "draws every heading from that one view"
-      ),
-      ways: z.union([z.literal(8), z.literal(4)]).optional().describe("With facings 'rotation': 8 facings (default) or the 4 cardinals"),
+        .describe("Preset action set"),
+      prompt: z.string().default("").describe("Typed actions ('name: desc; ...') or extra direction for preset"),
+      facings: z.enum(["rotation"]).optional().describe("With 1 item + topdown-* preset: animate its rotation set"),
+      ways: z.union([z.literal(8), z.literal(4)]).optional().describe("8 or 4 facings with facings='rotation'"),
       slotEnds: z
         .array(z.union([
           z.string(),
@@ -2313,17 +2130,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         ]))
         .max(12)
         .optional()
-        .describe(
-          "Optional end frame per item, in items' order: an image key from any of your assets (get_asset lists " +
-            "them) or its cdn.voidless.dev URL, or {frameIndex, imageIndex} / {base: true} on that item's own asset; null " +
-            "= the default ending. The clip ends on that pose"
-        ),
-      holdFacing: z.boolean().default(false).describe("End every clip on the frame it started from, even one-off clips such as a death (by default loops end on their start and one-offs don't)"),
-      flipFacings: z.boolean().default(true).describe("On an 8-way rotation set, mirror the left-side clips from the right-side ones instead of animating them (mirrored clips are free). One-sided details swap sides, as on the rotation images"),
-      autoFlip: z.boolean().default(false).describe("After the run, mirror every right-side clip on the asset that has no left twin (animate only the right-facing turns, get all eight). Free"),
-      room: room.describe("Room for big moves, decided once per sprite for the whole set so it is one size in every clip. " +
-        "auto: if any clip is a big move (kick, special, fall, jump) and the character fills its frame, every clip of " +
-        "that sprite draws it a little smaller. on: always. off: never"),
+        .describe("Optional end frame per item (asset key/URL, {frameIndex,imageIndex}/{base:true}, or null)"),
+      holdFacing: z.boolean().default(false).describe("Loop even one-off clips back to start frame"),
+      flipFacings: z.boolean().default(true).describe("Mirror left-side clips from right-side (free)"),
+      autoFlip: z.boolean().default(false).describe("Auto-mirror right clips missing a left twin (free)"),
+      room: room.describe("Shared move room (auto/on/off) across all clips"),
     },
     writeTool("Generate animation set"),
     tool(async (args) => {
@@ -2364,16 +2175,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "resize_sprite",
-    `Free. Only for images generated in Voidless (not uploads): pixel sprites of size ${PIXEL_SIZE_TEXT}, or HD ` +
-      "(non-pixel, square 512/1024) images. Re-runs Voidless's pixel pass at a new size from the " +
-      "art it stored, so the base image, its rotations, edits and every animation come out at the new size on one " +
-      "palette and the character keeps its design (unlike generating it again smaller). On an HD image it makes a " +
-      "pixel version at `size`: generate HD, then resize to 64 and to 32 for pixel versions. Makes a NEW asset; the " +
-      "original is untouched.",
+    `Free. Only for images generated in Voidless (not uploads): re-run pixel pass on ${PIXEL_SIZE_TEXT} or HD 512/1024 into a NEW asset at \`size\`. Original untouched.`,
     {
       id: assetId,
-      size: sizeSchema(...PIXEL_SIZES).optional()
-        .describe(`New size in px: ${PIXEL_SIZE_TEXT}. Omit to keep the size (required for an HD image)`),
+      size: sizeSchema(...PIXEL_SIZES).optional().describe(`Target px: ${PIXEL_SIZE_TEXT}`),
     },
     writeTool("Resize sprite"),
     tool(async ({ id, size }) => resizeResult(await apiPost("/generate/resize", { assetId: id, size }), id))
@@ -2381,18 +2186,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "match_palette",
-    `Free. Pixel images of size ${PIXEL_SIZE_TEXT}, generated in Voidless or uploaded (an HD ` +
-      "image: resize_sprite it to a pixel size first). Puts 1-12 sprites on ONE shared palette so separately generated assets look like one scene. The palette is " +
-      "built from all of them as colour ramps, or given as hex colours, or led by one sprite's own colours; every " +
-      "frame of every sprite is remapped along the ramps so shading stays smooth. Each sprite gets a NEW asset " +
-      "(originals untouched).",
+    `Free. Pixel images of size ${PIXEL_SIZE_TEXT}, generated in Voidless or uploaded: put 1-12 sprites onto one shared ramp palette (new assets).`,
     {
-      ids: z.array(z.number().int()).min(1).max(12).describe("The image assets to put on one palette (1-12)"),
-      colours: z.number().int().min(8).max(64).optional()
-        .describe("Size of the SHARED palette all of them draw from (8-64, default 24). Each sprite keeps roughly its own colour count"),
-      palette: z.array(z.string().regex(/^#?[0-9a-fA-F]{6}$/)).min(1).max(64).optional()
-        .describe("Use this palette instead, as hex colours like \"#1a2b3c\""),
-      lead: z.number().int().optional().describe("One of ids whose own colours are kept exactly; the others follow it"),
+      ids: z.array(z.number().int()).min(1).max(12).describe("Asset IDs (1-12)"),
+      colours: z.number().int().min(8).max(64).optional().describe("Shared palette size (8-64, default 24)"),
+      palette: z.array(z.string().regex(/^#?[0-9a-fA-F]{6}$/)).min(1).max(64).optional().describe("Explicit hex palette"),
+      lead: z.number().int().optional().describe("Asset ID whose palette leads"),
     },
     writeTool("Match palette"),
     tool(async ({ ids, colours, palette, lead }) =>
@@ -2405,20 +2204,9 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_sfx",
-    "Generate one short sound effect with Voidless SFX (a coin pickup, sword hit, footstep, UI click): a 1-second MP3 saved as an " +
-      "sfx asset in the user's Voidless library. For background music or a looping track use generate_music " +
-      "instead. 1 credit on every call (each call makes and bills a new sound; refunded if it fails); a slow run " +
-      "returns a job for check_generation. Returns the asset ID, the MP3 link and the credits left. For a free sound made " +
-      "at once (114 kinds in 8-bit or high quality, up to 5 seconds, as WAV, with variations), use generate_sound.",
+    "Generate a 1s AI SFX MP3 saved to your library (1 cr). For free instant WAV SFX (114 kinds, up to 5s), use generate_sound.",
     {
-      prompt: z
-        .string()
-        .trim()
-        .min(1, "Describe the sound to make (prompt is empty).")
-        .describe(
-          "The one sound to make, with its source and character, e.g. 'retro 8-bit coin pickup, bright and short' " +
-            "or 'heavy sword hitting a metal shield'. One sound per call; the clip is always 1 second long"
-        ),
+      prompt: z.string().trim().min(1, "Describe the sound to make (prompt is empty).").describe("Single sound description"),
     },
     writeTool("Generate sound effect"),
     tool(async ({ prompt }) => assetResult(await apiPost("/generate/sfx", { prompt }), "Sound effect"))
@@ -2426,32 +2214,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_music",
-    "Generate an instrumental music track with Voidless Music (no vocals) for a game: an MP3 of 30-120 seconds saved as a music " +
-      "asset in the user's Voidless library. For a single short sound (a hit, a pickup, a click) use generate_sfx " +
-      "instead. 2 credits on every call, whatever the length (each call makes and bills a new track; refunded if " +
-      "it fails); a slow run returns a job for check_generation. Returns the asset ID, the MP3 link and the credits left. " +
-      "For free game music made at once (ten styles, 8-bit or high quality, seamless loops and stingers, as WAV and MIDI), use compose_music.",
+    "Generate a 30-120s instrumental AI music MP3 saved to your library (2 cr). For free instant WAV/MIDI loops & stingers, use compose_music.",
     {
-      prompt: z
-        .string()
-        .min(10)
-        .max(300)
-        .describe(
-          "10-300 characters naming the genre, mood, instruments and where it plays, e.g. 'upbeat chiptune with " +
-            "square-wave lead for a title screen'. Leave tempo and key to bpm and keyScale, which are added to the prompt"
-        ),
-      duration: z.number().int().min(30).max(120).default(60).describe("Track length in seconds, 30-120 (default 60). The price does not change with length"),
-      bpm: z
-        .number()
-        .int()
-        .min(80)
-        .max(200)
-        .default(100)
-        .describe("Tempo in beats per minute, 80-200 (default 100): about 80-100 for calm or exploration music, 120-160 for action or chases"),
-      keyScale: z
-        .string()
-        .default("C major")
-        .describe("Musical key and scale, e.g. 'A minor', 'D major' (default 'C major'). Minor keys sound darker or tenser, major keys brighter"),
+      prompt: z.string().min(10).max(300).describe("Genre, mood, instruments, context (10-300 chars)"),
+      duration: z.number().int().min(30).max(120).default(60).describe("Seconds (30-120)"),
+      bpm: z.number().int().min(80).max(200).default(100).describe("Tempo BPM (80-200)"),
+      keyScale: z.string().default("C major").describe("Key & scale (e.g. 'A minor')"),
     },
     writeTool("Generate music"),
     tool(async (args) => assetResult(await apiPost("/generate/music", args), "Music"))
@@ -2463,23 +2231,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_video",
-    "Generate a new MP4 video clip (a trailer shot, cutscene or animated background) from a prompt and 1-7 " +
-      "reference images, saved as a new video asset in the user's Voidless library. To continue an existing video " +
-      "use extend_video; to make a sprite move (a walk, an attack) as game frames use animate_sprite or " +
-      "generate_animation_set. 15 credits per second (60 for the default 4 s), charged on every call and refunded " +
-      "if it fails; a run usually takes minutes and returns a job for check_generation. Returns the asset ID, the MP4 " +
-      "link and a thumbnail; pass the asset ID to extend_video to make it longer.",
+    "Generate a 4-15s MP4 clip from prompt + 1-7 images (15 cr/s; returns job if slow). Use extend_video to continue.",
     {
-      prompt: z.string().describe("What happens in the clip: the action, camera movement and setting, e.g. 'slow push-in on the knight drawing his sword at dusk'"),
-      images: z
-        .array(z.string())
-        .min(1)
-        .max(7)
-        .describe(
-          "1-7 reference images for the characters, objects and style in the clip: image keys from get_asset, " +
-            "https URLs, or data: URIs"
-        ),
-      duration: z.number().int().min(4).max(15).default(4).describe("Clip length in seconds, 4-15 (default 4). Cost is 15 credits per second"),
+      prompt: z.string().describe("Action, camera, setting"),
+      images: z.array(z.string()).min(1).max(7).describe("1-7 asset keys, https URLs, or data: URIs"),
+      duration: z.number().int().min(4).max(15).default(4).describe("Seconds (4-15; 15 cr/s)"),
       aspect: videoAspect,
     },
     writeTool("Generate video"),
@@ -2492,28 +2248,14 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "extend_video",
-    "Make a new clip that continues an existing video asset from its last frame, added to that asset as an " +
-      "extension (the original clip is kept). For a brand-new clip use generate_video. 15 credits per second " +
-      "(60 for the default 4 s), charged on every call and refunded if it fails; a run usually takes minutes and " +
-      "returns a job for check_generation. Returns the new clip's MP4 link; call again to keep going, since an empty " +
-      "`video` continues from the latest extension.",
+    "Continue an existing video asset from its last frame (15 cr/s; returns job if slow).",
     {
-      assetId: z.number().int().describe("The video asset to continue (from generate_video, list_assets type 'video' or get_asset)"),
-      prompt: z.string().describe("What happens next, starting from the clip's last frame, e.g. 'the knight charges toward the camera'"),
-      video: z
-        .string()
-        .default("")
-        .describe(
-          "Which clip to continue: a file key from get_asset's 'Video extensions' line or the asset's own file. " +
-            "Empty (default) = the latest extension, or the original clip if it has none"
-        ),
-      duration: z.number().int().min(4).max(15).default(4).describe("Length of the new clip in seconds, 4-15 (default 4). Cost is 15 credits per second"),
-      aspect: videoAspect.describe("The clip's shape, as the app's video editor offers: '16:9' (864x496, default) or '9:16' (496x864). Match the clip being continued"),
-      images: z.array(z.string()).max(7).optional().describe(
-        "Reference images for the characters and style (image keys from get_asset or https URLs, up to 7). Default: " +
-          "the video's own references, as the app's editor sends them (its editor references, else the images it " +
-          "was generated from). The clip continues from the video's last frame"
-      ),
+      assetId: z.number().int().describe("Video asset ID"),
+      prompt: z.string().describe("What happens next"),
+      video: z.string().default("").describe("Clip key (empty = latest extension/original)"),
+      duration: z.number().int().min(4).max(15).default(4).describe("Seconds (4-15; 15 cr/s)"),
+      aspect: videoAspect.describe("'16:9' (864x496) or '9:16' (496x864)"),
+      images: z.array(z.string()).max(7).optional().describe("Optional ref keys/URLs (default: video's own)"),
     },
     writeTool("Extend video"),
     tool(async ({ video, aspect, images, ...args }) => {
@@ -2541,43 +2283,19 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "generate_3d_model",
-    "Generate a textured 3D model as a GLB file, from a text prompt or from one of the user's images (image_id: " +
-      "the app's Convert to 3D, the image and the model linked), saved as a new model asset in the user's " +
-      "Voidless library. For a model the user already has use upload_3d_model; for a 2D sprite use generate_image. " +
-      "45 credits for mode 'game' (game-ready) or 5 for 'lq' (Voidless 3D), charged on every call and refunded if it fails; a slow run " +
-      "returns a job for check_generation. Returns the asset ID, the GLB link, a thumbnail and the seed; a character " +
-      "goes on to rig_3d_model, then animate_3d_model" + (modelSpritesOn() ? " and render_3d_sprites." : ".") +
-      " For a free voxel model made at once (Voidless Monarch 3D), use generate_image with model 'free' and free.mode '3d'; " +
-      "to carve a picture of four views (top, side, front, back) into a sprite stack and voxel GLB for free, make_sprite_stack.",
+    "Generate a textured GLB 3D model from text or image_id. 45 cr 'game' (~19k tris), 5 cr 'lq'. Next: rig_3d_model, animate_3d_model" +
+      (modelSpritesOn() ? ", render_3d_sprites." : ".") +
+      " Free options: generate_image model='free' free.mode='3d' (voxels), make_sprite_stack (4-view carve).",
     {
-      prompt: z.string().default("").describe(
-        "The single model to make, with its shape, materials and colours, e.g. 'wooden treasure chest with iron bands'. " +
-          "Required without image_id; with one it is optional (default: the image's own prompt)"
-      ),
-      image_id: z.number().int().optional().describe(
-        "Build the model from one of your image assets instead of drawing a reference (its picture is cut out and used " +
-          "as it is). The model is linked to the image, so sprites rendered from it go back onto that image"
-      ),
-      source_file: z.string().optional().describe(
-        "With image_id: which picture of it, an image key of that asset as get_asset lists it (an edit, or one view " +
-          "of a rotation set). Default: the image itself"
-      ),
-      type: z.enum(["object", "character"]).optional().describe(
-        "'character' makes a T-posed figure ready for rigging (default 'object'; with image_id, from the image's own type)"
-      ),
-      style: z.string().default("low-poly").describe(
-        "'low-poly' (default: faceted triangles, flat colours), 'blocky' (voxel art, built from cubes), 'claymation', 'origami', " +
-          "'hand-painted' (stylized fantasy) or 'toy' (glossy vinyl figure)"
-      ),
-      mode: z.enum(["game", "lq", "hq"]).default("game").describe(
-        "game = game-ready, a light clean mesh of about 19k triangles (45 credits); lq = Voidless 3D (5 credits). hq is an old name for game"
-      ),
-      bodyType: z.enum(["humanoid", "quadruped"]).optional().describe(
-        "type 'character' only: the body plan (default humanoid; with image_id, the image's own). Ignored for objects"
-      ),
-      palette: paletteEnum().default("none")
-        .describe(`Colour scheme of the model's texture, as the app's 3D generator offers (default none: the prompt's own colours). ${PALETTE_TEXT}`),
-      seed: z.number().int().min(0).default(0).describe("RNG seed (0 = random, the default). The result reports the seed used"),
+      prompt: z.string().default("").describe("Model description (required without image_id)"),
+      image_id: z.number().int().optional().describe("Source image asset ID (links output)"),
+      source_file: z.string().optional().describe("Image key within image_id (default: base)"),
+      type: z.enum(["object", "character"]).optional().describe("'character' = T-posed (default 'object')"),
+      style: z.string().default("low-poly").describe("low-poly, blocky, claymation, origami, hand-painted, or toy"),
+      mode: z.enum(["game", "lq", "hq"]).default("game").describe("game (45 cr), lq (5 cr); hq = alias for game"),
+      bodyType: z.enum(["humanoid", "quadruped"]).optional().describe("Character body plan"),
+      palette: paletteEnum().default("none").describe(PALETTE_TEXT),
+      seed: z.number().int().min(0).default(0).describe("RNG seed (0 = random)"),
     },
     writeTool("Generate 3D model"),
     tool(async ({ bodyType, palette, image_id, source_file, type, ...rest }) => {
@@ -2604,15 +2322,11 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "upload_3d_model",
-    "Add a 3D model the user already has (a GLB from Meshy, Tripo, Rodin, Blender or any other tool) to their " +
-      "library as a normal 3D model, so rig_3d_model, animate_3d_model" + (modelSpritesOn() ? " and render_3d_sprites" : "") + " work on it like on " +
-      "one made with generate_3d_model. A binary glTF 2.0 (.glb) up to 40 MB with everything embedded; Draco- or " +
-      "meshopt-compressed files are refused (export without mesh compression). The thumbnail is drawn from the " +
-      "front. Give it as a public URL (best: a long base64 string is easy to garble) or as base64. Free.",
+    "Upload a binary glTF 2.0 (.glb <=40 MB, uncompressed) for rig_3d_model/animate_3d_model" + (modelSpritesOn() ? "/render_3d_sprites" : "") + ". Free.",
     {
-      url: z.string().optional().describe("Public http(s) link to the .glb. Use this when the file is online"),
-      glb: z.string().optional().describe("Base64 .glb instead of url (a data: prefix is stripped automatically)"),
-      name: z.string().max(120).optional().describe("What the model is, e.g. 'knight' (default: the file's name)"),
+      url: z.string().optional().describe("Public http(s) .glb URL (preferred)"),
+      glb: z.string().optional().describe("Base64 .glb (instead of url)"),
+      name: z.string().max(120).optional().describe("Model name"),
     },
     writeTool("Upload 3D model"),
     tool(async ({ url, glb, name }) => {
@@ -2640,19 +2354,15 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "animate_3d_model",
-    "Animate a rigged 3D model. Either a ready-made move (free; characters: idle, walk, run, jump, attack, " +
-      "punch, kick, wave, hurt, death, cast, dance; four-legged animals: idle, walk, run, jump, attack, sit, hurt, " +
-      "death), a move copied from another of the user's rigged models (free: from_id + from_animation), or a " +
-      "description of any motion ('wag its tail', 'open the lid', 20 credits). Returns the clip, a GLB of the " +
-      "skeleton's motion that plays on the rigged model, and its animation id (" + (modelSpritesOn() ? "render_3d_sprites' animation, " : "") +
-      "from_animation when copying it); get_asset on the model lists every animation's id.",
+    "Animate a rigged 3D model via preset (free), copy from_id+from_animation (free), or text prompt (20 cr). Returns clip GLB + animation id" +
+      (modelSpritesOn() ? " (for render_3d_sprites/copy)." : "."),
     {
       id: z.number().int().describe("Rigged 3D model asset ID"),
-      preset: z.string().optional().describe("Ready-made move id, e.g. 'walk' (free)"),
-      from_id: z.number().int().optional().describe("Copy a move from this other rigged model (free)"),
-      from_animation: z.number().int().optional().describe("The animation id on from_id to copy"),
-      prompt: z.string().optional().describe("Or describe the motion, e.g. 'a spinning kick' (20 credits)"),
-      duration: z.number().int().min(1).max(10).optional().describe("Whole seconds (1-10), for a described motion (default: its natural length)"),
+      preset: z.string().optional().describe("Preset move (idle/walk/run/jump/attack/etc., free)"),
+      from_id: z.number().int().optional().describe("Source rigged model ID (free)"),
+      from_animation: z.number().int().optional().describe("Animation ID on from_id"),
+      prompt: z.string().optional().describe("Custom motion description (20 cr)"),
+      duration: z.number().int().min(1).max(10).optional().describe("Whole seconds (1-10) for prompt"),
     },
     writeTool("Animate 3D model"),
     tool(async (args) => modelAnimationResult(await apiPost("/generate/model-animation", args), args.id, args.prompt))
@@ -2660,28 +2370,14 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   if (modelSpritesOn()) server.tool(
     "render_3d_sprites",
-    "Render a 3D model as 2D game sprites: one of its moves (from animate_3d_model) or the model standing, " +
-      "seen from 8 directions, 4, the two sides of a platformer, 4 isometric diagonals, or the front. 16 frames " +
-      "by default, at 32-512 px (pixel art up to 128, from the same pass as generated sprites, each clip steadied as " +
-      "they are; smooth above). Saved as an animated sprite asset linked to the model, one animation per direction, " +
-      "ready to export as a sheet or edit. Every render of the same model goes onto that one asset, and rendering " +
-      "a move again replaces its earlier render (same frame ids) instead of adding a second copy. Free.",
+    "Render a 3D model (or one animation) into 2D multi-direction sprite sheets linked to the model. Pixel art <=128px, smooth 256/512. Free.",
     {
       id: z.number().int().describe("3D model asset ID"),
-      animation: z
-        .string()
-        .optional()
-        .describe("The move to render: its name ('walk'), preset or animation id. Empty = the model standing"),
-      directions: z
-        .enum(["eight", "four", "platformer", "isometric", "front"])
-        .default("eight")
-        .describe("Which views: 8 around, 4 (down/right/up/left), platformer (right, left, side-on), isometric diagonals, or the front"),
-      size: sizeSchema(32, 48, 64, 96, 128, 256, 512)
-        .default(128)
-        .describe("Sprite size in pixels: 32, 48, 64, 96 and 128 come out as pixel art, 256 and 512 as smooth renders"),
-      frames: z.number().int().min(2).max(32).default(16).describe("Frames per direction (default 16)"),
-      angle: z.union([z.literal(30), z.literal(0)]).optional()
-        .describe("Camera angle above the ground: 30 (a game's 3/4 view) or 0 (side-on). Default: 0 for platformer, 30 otherwise"),
+      animation: z.string().optional().describe("Move name/preset/id (empty = standing)"),
+      directions: z.enum(["eight", "four", "platformer", "isometric", "front"]).default("eight").describe("Camera view set"),
+      size: sizeSchema(32, 48, 64, 96, 128, 256, 512).default(128).describe("px (32-128 pixel, 256/512 smooth)"),
+      frames: z.number().int().min(2).max(32).default(16).describe("Frames per direction"),
+      angle: z.union([z.literal(30), z.literal(0)]).optional().describe("Elevation deg: 0 or 30"),
     },
     writeTool("Render 3D sprites"),
     tool(async (args) => spritesResult(await apiPost("/generate/model-sprites", args), args.id))
