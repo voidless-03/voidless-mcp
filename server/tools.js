@@ -637,6 +637,64 @@ export function animationPriceText(data = {}) {
     `generate_animation_set shows the exact total before charging. Up to ${n(data.maxImages, 12)} images per run.`;
 }
 
+/**
+ * Format account credit balance and plan tier from GET /api/users/me using a strict field allowlist.
+ * Never echoes email, username, id, Stripe/customer/subscription IDs, API keys, or internal flags.
+ */
+export function accountBalanceText(user = {}) {
+  const safe = user && typeof user === "object" ? user : {};
+  const hasCredits = typeof safe.credits === "number" && Number.isFinite(safe.credits);
+  const credits = hasCredits ? Math.trunc(safe.credits) : null;
+
+  const rawTier = typeof safe.tier === "string" ? safe.tier.trim().toLowerCase() : "";
+  const subStatus = typeof safe.subscription_status === "string" ? safe.subscription_status.trim().toLowerCase() : "";
+  const subCadence =
+    typeof safe.subscription_billing_cadence === "string" ? safe.subscription_billing_cadence.trim().toLowerCase() : "";
+  let plan = "Unknown";
+  if (rawTier === "free") {
+    plan = "Free (Lite)";
+  } else if (rawTier === "max") {
+    plan = subStatus === "active" && subCadence === "month" ? "Voidless+ Monthly" : "Voidless+";
+  } else if (rawTier === "pro") {
+    plan = "Pro (Legacy)";
+  } else if (rawTier === "plus") {
+    plan = "Plus (Legacy)";
+  } else if (rawTier) {
+    const cleaned = rawTier.replace(/[^a-z0-9 _+-]/gi, "").trim().slice(0, 32);
+    plan = cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Unknown";
+  }
+
+  const lines = [
+    `Credits remaining: ${credits === null ? "unknown" : credits}`,
+    `Plan: ${plan}`,
+  ];
+
+  const team = safe.team && typeof safe.team === "object" && !Array.isArray(safe.team) ? safe.team : null;
+  if (team) {
+    const role = typeof team.role === "string" ? team.role.trim().toLowerCase() : "";
+    const teamName = (typeof team.name === "string" ? team.name.replace(/[\r\n]+/g, " ").trim().slice(0, 80) : "") || "team";
+    if (role === "member" && typeof team.spendableCredits === "number" && Number.isFinite(team.spendableCredits)) {
+      const pool = Math.trunc(team.spendableCredits);
+      const capPart =
+        typeof team.memberDailyCap === "number" && Number.isFinite(team.memberDailyCap)
+          ? `; daily cap ${Math.trunc(team.memberDailyCap)} cr/day`
+          : "";
+      lines.push(`Team pool (${teamName}): ${pool} credits (shared team projects${capPart})`);
+    } else if (role === "owner") {
+      const memberCount = typeof team.memberCount === "number" && Number.isFinite(team.memberCount) ? Math.trunc(team.memberCount) : null;
+      const seats = typeof team.seats === "number" && Number.isFinite(team.seats) ? Math.trunc(team.seats) : null;
+      const seatPart = memberCount !== null && seats !== null ? `, ${memberCount}/${seats} seats` : "";
+      lines.push(`Team: ${teamName} (owner${seatPart})`);
+    }
+  }
+
+  if (credits !== null && credits < 100) {
+    lines.push("Low balance — top up from CA$5 or get 2,500 cr/mo with Voidless+ Monthly (CA$19/mo) at https://voidless.dev/pricing");
+  }
+  lines.push('Free tools: Voidless Monarch (generate_image with model: "free") and the free sprite/audio utilities cost 0 credits.');
+  return lines.join("\n");
+}
+
 // What a failed call says when the server's answer carried no message of its own (not JSON, or no
 // message in it). The status stays in the "Voidless API error (502)" prefix, which CUT_OFF reads.
 export function plainHttpError(status) {
@@ -1480,6 +1538,28 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     readTool("Get Monarch options"),
     async ({ kind }) => ({
       content: [{ type: "text", text: monarchOptionsText(kind) }],
+    })
+  );
+
+  server.tool(
+    "get_account_balance",
+    "Check your remaining Voidless credits and current plan tier before or after generating assets. Free, read-only.",
+    {},
+    readTool("Get account balance"),
+    tool(async () => {
+      if (!String(API_KEY || "").trim()) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "Authentication required: connect your Voidless account or set VOIDLESS_API_KEY to check your balance.",
+            },
+          ],
+        };
+      }
+      const me = await apiGet("/users/me");
+      return { content: [{ type: "text", text: accountBalanceText(me) }] };
     })
   );
 

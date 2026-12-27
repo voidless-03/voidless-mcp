@@ -74,6 +74,7 @@ Or just the hosted connector, no key: `claude mcp add --transport http voidless 
 
 | Tool | What it does |
 | --- | --- |
+| `get_account_balance` | Your remaining credits, plan tier, and optional team pool summary (free, read-only) |
 | `list_assets` | Your assets, newest first, filterable by type or tag |
 | `get_asset` | One asset with every frame: animations, 8-way rotations, edits and parts, with the ids and image keys the other tools take |
 | `check_generation` | The result of a long generation (animation sets, video, 3D) that was still running when its tool returned. Free |
