@@ -42,9 +42,9 @@ export function styleRef(styleImage, styleAssetId) {
 // server does.
 setGlobalDispatcher(new Agent({ headersTimeout: 0, bodyTimeout: 0, connectTimeout: 30_000 }));
 
-/** The longest generate_image prompt: 1000 for an asset sheet (artwork at 2048 / "4k"), else 300. */
+/** The longest generate_image prompt: 1000 for an asset sheet (artwork at 2048 / "4k"), else 600. */
 export function promptLimit(type, size) {
-  return type === "artwork" && (size === 2048 || size === "4k" || size === 3840) ? 1000 : 300;
+  return type === "artwork" && (size === 2048 || size === "4k" || size === 3840) ? 1000 : 600;
 }
 
 /**
@@ -934,25 +934,45 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     default: "default",
   };
   function styleLine(data) {
-    if (!data || !data.style || !STYLE_SOURCES[data.styleSource]) return null;
-    const why = data.styleUnknown
-      ? `default; no preset matches style "${data.styleUnknown}"`
-      : data.styleSkipped
-        ? `default; "${data.styleSkipped}" in the prompt needs size 512 or 1024`
-        : STYLE_SOURCES[data.styleSource];
-    const palette = data.palettePreset && data.palettePreset !== "none"
-      ? ` · palette ${data.palettePreset}${data.paletteSource === "prompt" ? " (named in the prompt)" : ""}`
-      : "";
-    return `Style preset: ${data.style} (${why})${palette}`;
+    if (!data) return null;
+    const notes = [];
+    if (data.style && STYLE_SOURCES[data.styleSource]) {
+      const why = data.styleUnknown
+        ? `default; no preset matches style "${data.styleUnknown}"`
+        : data.styleSkipped
+          ? `default; "${data.styleSkipped}" in the prompt needs size 512 or 1024`
+          : STYLE_SOURCES[data.styleSource];
+      const palette = data.palettePreset && data.palettePreset !== "none"
+        ? ` · palette ${data.palettePreset}${data.paletteSource === "prompt" ? " (named in the prompt)" : ""}`
+        : "";
+      notes.push(`Style preset: ${data.style} (${why})${palette}`);
+    }
+    if (data.styleLocked || (data.styleMode && data.styleMode !== "all") || (data.styleStrength && data.styleStrength !== "balanced")) {
+      const parts = [];
+      if (data.styleLocked) parts.push("project style lock applied");
+      if (data.styleMode) parts.push(`mode ${data.styleMode}`);
+      if (data.styleStrength) parts.push(`strength ${data.styleStrength}`);
+      notes.push(`Style reference: ${parts.join(" · ")}`);
+    }
+    return notes.length ? notes.join("\n") : null;
+  }
+
+  function fullSizeLine(fileKeyOrUrl) {
+    const url = cdnUrl(fileKeyOrUrl);
+    if (!url) return null;
+    const mime = mimeFromPath(url);
+    if (mime === "image/png") return `Full-size PNG: ${url}`;
+    if (mime.startsWith("image/")) return `Full-size image: ${url}`;
+    return `File: ${url}`;
   }
 
   async function assetResult(data, label, extra = []) {
-    const url = cdnUrl(data.file);
     const lines = [
       `${label} created.`,
       ...extra,
       data.assetId ? `Asset ID: ${data.assetId} · ${APP_URL}/asset/${data.assetId}` : null,
-      url && !mimeFromPath(url).startsWith("image/") ? `File: ${url}` : null,
+      data.projectId ? `Project ID: ${data.projectId}` : null,
+      fullSizeLine(data.file),
       data.thumbnail ? `Thumbnail: ${cdnUrl(data.thumbnail)}` : null,
       data.seed !== undefined ? `Seed: ${data.seed}` : null,
       money(data),
@@ -968,11 +988,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   // Responses that append frames to an existing asset: { frames, credits, cost }.
   async function framesResult(data, assetId, label) {
+    const fullLines = [...new Set((data.frames || []).map((f) => fullSizeLine(stillOf(f))).filter(Boolean))];
     const content = [
       {
         type: "text",
         // note: e.g. an end frame of another size was scaled to the start image's.
-        text: [`${label} added to asset ${assetId} (${APP_URL}/asset/${assetId}).`, data.note, money(data)]
+        text: [`${label} added to asset ${assetId} (${APP_URL}/asset/${assetId}).`, ...fullLines, data.note, money(data)]
           .filter(Boolean)
           .join("\n"),
       },
@@ -1307,14 +1328,16 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     {
       type: z.enum(["image", "sfx", "music", "video", "model"]).optional().describe("Filter by type"),
       tag: z.string().optional().describe("Filter by tag substring"),
+      project_id: z.number().int().positive().optional().describe("Project ID filter"),
       page: z.number().int().min(1).default(1).describe("Page number (from 1)"),
       pageSize: z.number().int().min(1).max(100).default(25).describe("Items per page (1-100)"),
     },
     readTool("List assets"),
-    tool(async ({ type, tag, page, pageSize }) => {
+    tool(async ({ type, tag, project_id, page, pageSize }) => {
       const q = [];
       if (type) q.push(`filters[$and][0][type]=${type}`);
       if (tag) q.push(`filters[tags][$contains]=${encodeURIComponent(tag)}`);
+      if (project_id) q.push(`filters[projects][id][$eq]=${project_id}`);
       q.push("sort=createdAt:desc", `pagination[page]=${page}`, `pagination[pageSize]=${pageSize}`);
       const data = await apiGet(`/assets?${q.join("&")}`);
       const rows = (data.data || []).map((item) => {
@@ -1335,6 +1358,152 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         return mediaItem(a.file, label, { link }) || mediaItem(a.meta_data?.thumbnail, label, { link });
       });
       return withGallery({ content: [{ type: "text", text: (rows.join("\n") || "No assets found.") + footer }] }, items, "Your assets");
+    })
+  );
+
+  server.tool(
+    "list_projects",
+    "List projects & style locks. Free.",
+    {},
+    readTool("List projects"),
+    tool(async () => {
+      const data = await apiGet("/projects?sort=updatedAt:desc");
+      const list = Array.isArray(data?.data) ? data.data : [];
+      if (!list.length) return { content: [{ type: "text", text: "No projects found." }] };
+      const lines = list.map((item) => {
+        const a = item.attributes || item;
+        const sum = a.summary;
+        const counts = sum
+          ? ` · ${sum.images || 0} img, ${sum.models || 0} 3d, ${sum.sounds || 0} audio`
+          : "";
+        const lock = a.style_lock;
+        const lockText = lock && (lock.style_id || lock.style_asset_id || (lock.palette && lock.palette !== "none"))
+          ? ` · style_lock: ${lock.style_id ? `style #${lock.style_id}` : lock.style_asset_id ? `asset #${lock.style_asset_id}` : "palette"} (${lock.style_mode || "all"}, ${lock.style_strength || "balanced"}${lock.palette && lock.palette !== "none" ? `, palette ${lock.palette}` : ""})`
+          : "";
+        return `- ${item.id} · ${a.name || "Untitled Project"}${counts}${lockText}`;
+      });
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    })
+  );
+
+  server.tool(
+    "move_assets_to_project",
+    "Add/remove/move assets across projects (max 500). Free.",
+    {
+      project_id: z.number().int().positive().describe("Target project ID"),
+      asset_ids: z.array(z.number().int().positive()).max(500).optional().describe("Asset IDs"),
+      tag: z.string().trim().min(1).optional().describe("Tag filter"),
+      mode: z.enum(["move", "add", "remove"]).default("add").describe("Mode"),
+      from_project_id: z.number().int().positive().optional().describe("Source ID for move"),
+    },
+    writeTool("Move assets to project"),
+    tool(async ({ project_id, asset_ids, tag, mode, from_project_id }) => {
+      let ids = Array.isArray(asset_ids) ? [...new Set(asset_ids)] : [];
+      const sourceProjectsByAsset = new Map();
+      if (!ids.length) {
+        if (!tag) throw new Error("Provide asset_ids or a tag filter.");
+        let page = 1;
+        let pageCount = 1;
+        while (page <= pageCount && ids.length < 500) {
+          const q = [`filters[tags][$contains]=${encodeURIComponent(tag)}`, `pagination[page]=${page}`, "pagination[pageSize]=100"];
+          if (from_project_id) q.push(`filters[projects][id][$eq]=${from_project_id}`);
+          const res = await apiGet(`/assets?${q.join("&")}`);
+          for (const item of res?.data || []) {
+            const id = Number(item.id);
+            if (!Number.isInteger(id) || id <= 0) continue;
+            ids.push(id);
+            const projs = (item.attributes?.projects?.data || []).map((p) => Number(p.id)).filter((n) => n > 0 && n !== project_id);
+            sourceProjectsByAsset.set(id, projs);
+            if (ids.length >= 500) break;
+          }
+          pageCount = Number(res?.meta?.pagination?.pageCount || 1);
+          page++;
+        }
+        ids = [...new Set(ids)];
+        if (!ids.length) return { content: [{ type: "text", text: `No assets matched tag "${tag}".` }] };
+      }
+
+      if (mode === "remove") {
+        const res = await apiPost("/assets/bulk-project", { assetIds: ids, removeProjectId: project_id });
+        return { content: [{ type: "text", text: `Removed ${res.updated} asset(s) from project ${project_id}${res.skipped ? ` (${res.skipped} skipped)` : ""}.` }] };
+      }
+      if (mode === "add") {
+        const res = await apiPost("/assets/bulk-project", { assetIds: ids, addProjectId: project_id });
+        return { content: [{ type: "text", text: `Added ${res.updated} asset(s) to project ${project_id}${res.skipped ? ` (${res.skipped} skipped)` : ""}.` }] };
+      }
+
+      if (from_project_id && from_project_id !== project_id) {
+        const res = await apiPost("/assets/bulk-project", { assetIds: ids, addProjectId: project_id, removeProjectId: from_project_id });
+        return { content: [{ type: "text", text: `Moved ${res.updated} asset(s) from project ${from_project_id} to ${project_id}${res.skipped ? ` (${res.skipped} skipped)` : ""}.` }] };
+      }
+      if (sourceProjectsByAsset.size) {
+        const bySource = new Map();
+        const plain = [];
+        for (const id of ids) {
+          const srcs = sourceProjectsByAsset.get(id) || [];
+          if (!srcs.length) plain.push(id);
+          else {
+            const first = srcs[0];
+            if (!bySource.has(first)) bySource.set(first, []);
+            bySource.get(first).push(id);
+          }
+        }
+        let updated = 0;
+        let skipped = 0;
+        for (const [srcId, group] of bySource.entries()) {
+          const res = await apiPost("/assets/bulk-project", { assetIds: group, addProjectId: project_id, removeProjectId: srcId });
+          updated += res.updated || 0;
+          skipped += res.skipped || 0;
+        }
+        if (plain.length) {
+          const res = await apiPost("/assets/bulk-project", { assetIds: plain, addProjectId: project_id });
+          updated += res.updated || 0;
+          skipped += res.skipped || 0;
+        }
+        return { content: [{ type: "text", text: `Moved ${updated} asset(s) to project ${project_id}${skipped ? ` (${skipped} skipped)` : ""}.` }] };
+      }
+      const res = await apiPost("/assets/bulk-project", { assetIds: ids, addProjectId: project_id });
+      return { content: [{ type: "text", text: `Attached ${res.updated} asset(s) to project ${project_id}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Pass from_project_id to also detach from a source project.` }] };
+    })
+  );
+
+  server.tool(
+    "set_project_style",
+    "Pin/clear project style lock. Free.",
+    {
+      project_id: z.number().int().positive().describe("Project ID"),
+      style_id: z.number().int().positive().optional().describe("Saved style ID"),
+      style_asset_id: z.number().int().positive().optional().describe("Image asset ID"),
+      style_mode: z.enum(["all", "linework", "palette"]).default("all").describe("Mode"),
+      style_strength: z.enum(["subtle", "balanced", "strict"]).default("balanced").describe("Strength"),
+      palette: paletteEnum().optional().describe("Palette preset"),
+      clear: z.boolean().default(false).describe("Clear lock"),
+    },
+    writeTool("Set project style lock"),
+    tool(async ({ project_id, style_id, style_asset_id, style_mode, style_strength, palette, clear }) => {
+      if (!clear && style_id && style_asset_id) {
+        throw new Error("Give either style_id or style_asset_id, not both.");
+      }
+      const body = clear
+        ? { clear: true }
+        : {
+            ...(style_id ? { style_id } : {}),
+            ...(style_asset_id ? { style_asset_id } : {}),
+            style_mode,
+            style_strength,
+            ...(palette ? { palette: paletteIdOf(palette) } : {}),
+          };
+      const res = await apiPut(`/projects/${project_id}/style-lock`, body);
+      const lock = res?.style_lock;
+      if (!lock) return { content: [{ type: "text", text: `Cleared style lock for project ${project_id}.` }] };
+      const ref = lock.style_id ? `style #${lock.style_id}` : lock.style_asset_id ? `asset #${lock.style_asset_id}` : "palette only";
+      return {
+        content: [{
+          type: "text",
+          text: `Locked project ${project_id} style: ${ref} · mode ${lock.style_mode} · strength ${lock.style_strength}` +
+            `${lock.palette && lock.palette !== "none" ? ` · palette ${lock.palette}` : ""}.`,
+        }],
+      };
     })
   );
 
@@ -1429,6 +1598,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         n === 1
           ? `Asset ${id} ${label}: ${cell}×${cell} PNG as a data URI (${uri.length} characters).`
           : `Asset ${id} ${label}: a sprite strip of ${n} frames, each ${cell}×${cell}, total ${cell * n}×${cell} (${uri.length} characters).`,
+        fullSizeLine(keys[0]),
         n > 1
           ? `Play it with CSS: width:${cell}px;height:${cell}px;background:url(<the URI>) 0 0/auto ${cell}px;` +
             `animation:play ${(n / 8).toFixed(2)}s steps(${n}) infinite; @keyframes play{to{background-position:-${cell * n}px 0}}` +
@@ -1436,7 +1606,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
           : "Use it as <img src=\"<the URI>\" style=\"image-rendering:pixelated\"> or a CSS background.",
         "",
         uri,
-      ];
+      ].filter((x) => x !== null);
       return { content: [{ type: "text", text: lines.join("\n") }] };
     })
   );
@@ -1492,7 +1662,8 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       if (frameId !== undefined) {
         const frame = frames.find((f) => f.id === frameId);
         if (!frame) throw new Error(`Asset ${id} has no frame ${frameId}. Use get_asset ${id} for its frame ids.`);
-        const content = [{ type: "text", text: `Asset ${a.id} · frame ${frame.id}:\n${frameLine(frame, { allKeys: true })}` }];
+        const full = fullSizeLine(stillOf(frame));
+        const content = [{ type: "text", text: [`Asset ${a.id} · frame ${frame.id}:`, full, frameLine(frame, { allKeys: true })].filter(Boolean).join("\n") }];
         if (preview) {
           const image = await inlineImage(stillOf(frame));
           if (image) content.push(image);
@@ -1506,6 +1677,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         meta.size ? `Size: ${meta.size}px · ${meta.dimension || ""} · style ${meta.style || "-"} · facing ${meta.facing || "-"}` : null,
         worldText(meta, frames),
         a.file ? `Base image: ${a.file}` : null,
+        a.file && mimeFromPath(a.file).startsWith("image/") ? fullSizeLine(a.file) : null,
         tilesetText(meta.tileset),
         meta.rigged_file || meta.rigged_glb ? modelAnimationsText(meta.animations) : null,
         Array.isArray(meta.video_extensions) && meta.video_extensions.length
@@ -1700,8 +1872,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     {
       prompt: z
         .string()
-        .max(1000)
-        .describe("Subject (max 300 chars; 1000 for 2048/'4k' artwork asset sheets). Style words in prompt pick a preset when style is empty."),
+        .describe("Subject (max 600 chars; 1000 for 2048/'4k' artwork asset sheets). Style words in prompt pick a preset when style is empty."),
       model: z
         .enum(["flux2-klein", "gpt-image-2.5", "gpt-image-2.6", "voidless-image", "free"])
         .optional()
@@ -1758,10 +1929,29 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         .int()
         .optional()
         .describe("Voidless+ only. Saved style ID from list_styles."),
+      style_mode: z
+        .enum(["all", "linework", "palette"])
+        .optional()
+        .describe("Ref mode"),
+      style_strength: z
+        .enum(["subtle", "balanced", "strict"])
+        .optional()
+        .describe("Ref strength"),
+      avoid: z
+        .string()
+        .max(240)
+        .optional()
+        .describe("Avoid (<=240)"),
+      project_id: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Project ID"),
       free: freeOptions,
     },
     writeTool("Generate image"),
-    tool(async ({ facing, pose, bodyType, palette: paletteIn, uiMode, tilesetKind, aspect, styleAssetId, styleId, free, ...rest }) => {
+    tool(async ({ facing, pose, bodyType, palette: paletteIn, uiMode, tilesetKind, aspect, styleAssetId, styleId, style_mode, style_strength, avoid, project_id, free, ...rest }) => {
       const palette = paletteIdOf(paletteIn);
       // Model "free": drawn by code before anything is checked or sent, so no credits and no API call.
       if (rest.model === "free") {
@@ -1782,10 +1972,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         throw new Error(`size ${rest.size} is a level of detail of model 'free' (Voidless Monarch) only; the other models start at 32.`);
       }
       const sheetSized = rest.size === 2048 || rest.size === "4k";
-      if (String(rest.prompt || "").length > promptLimit(rest.type, rest.size)) {
+      const maxChars = promptLimit(rest.type, rest.size);
+      const promptLen = String(rest.prompt || "").length;
+      if (promptLen > maxChars) {
         throw new Error(
-          `prompt is ${String(rest.prompt).length} characters; the limit is 300 (1000 for an asset sheet: type 'artwork' ` +
-            "at size 2048 or '4k'). For a whole set drawn in the game's camera view, use generate_asset_set."
+          `Prompt is ${promptLen} characters (${promptLen - maxChars} over the ${maxChars}-character limit). ` +
+            "For a whole set drawn in the game's camera view, use generate_asset_set."
         );
       }
       if (sheetSized) {
@@ -1821,6 +2013,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         ...rest, palette: [], options: { ...framing, bodyType, palette, mode, aspect: wide },
         ...styleRef(rest.styleImage, styleAssetId),
         ...(Number.isInteger(styleId) ? { styleId } : {}),
+        ...(style_mode ? { style_mode } : {}),
+        ...(style_strength ? { style_strength } : {}),
+        ...(avoid && avoid.trim() ? { avoid: avoid.trim() } : {}),
+        ...(project_id ? { project_id } : {}),
       };
       return imageResult(await apiPost("/generate/image", body));
     })
@@ -1956,6 +2152,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       style_words: z.string().max(300).optional().describe("Extra style words"),
       palette: paletteEnum().default("none").describe(PALETTE_TEXT),
       style_asset_id: z.number().int().optional().describe("Asset ID whose style every sheet copies"),
+      project_id: z.number().int().positive().optional().describe("Project ID"),
       estimate_only: z.boolean().default(false).describe("Preview plan/price only (free)"),
     },
     writeTool("Generate asset set"),
@@ -2302,9 +2499,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "Generate a 1s AI SFX MP3 saved to your library (1 cr). For free instant WAV SFX (114 kinds, up to 5s), use generate_sound.",
     {
       prompt: z.string().trim().min(1, "Describe the sound to make (prompt is empty).").describe("Single sound description"),
+      project_id: z.number().int().positive().optional().describe("Project ID"),
     },
     writeTool("Generate sound effect"),
-    tool(async ({ prompt }) => assetResult(await apiPost("/generate/sfx", { prompt }), "Sound effect"))
+    tool(async ({ prompt, project_id }) => assetResult(await apiPost("/generate/sfx", { prompt, ...(project_id ? { project_id } : {}) }), "Sound effect"))
   );
 
   server.tool(
@@ -2315,6 +2513,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       duration: z.number().int().min(30).max(120).default(60).describe("Seconds (30-120)"),
       bpm: z.number().int().min(80).max(200).default(100).describe("Tempo BPM (80-200)"),
       keyScale: z.string().default("C major").describe("Key & scale (e.g. 'A minor')"),
+      project_id: z.number().int().positive().optional().describe("Project ID"),
     },
     writeTool("Generate music"),
     tool(async (args) => assetResult(await apiPost("/generate/music", args), "Music"))
@@ -2391,9 +2590,10 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       bodyType: z.enum(["humanoid", "quadruped"]).optional().describe("Character body plan"),
       palette: paletteEnum().default("none").describe(PALETTE_TEXT),
       seed: z.number().int().min(0).default(0).describe("RNG seed (0 = random)"),
+      project_id: z.number().int().positive().optional().describe("Project ID"),
     },
     writeTool("Generate 3D model"),
-    tool(async ({ bodyType, palette, image_id, source_file, type, ...rest }) => {
+    tool(async ({ bodyType, palette, image_id, source_file, type, project_id, ...rest }) => {
       const prompt = String(rest.prompt || "").trim();
       const fromImage = Number.isInteger(image_id);
       if (!fromImage && !prompt) throw new Error("Give a prompt, or image_id to build the model from one of your images.");
@@ -2409,6 +2609,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         ...rest, prompt, options,
         ...(kind ? { type: kind } : {}),
         ...(fromImage ? { image_id, ...(source_file ? { source_file } : {}) } : {}),
+        ...(project_id ? { project_id } : {}),
       };
       return assetResult(await apiPost("/generate/3d-model", body), "3D model",
         fromImage ? [`Built from image asset ${image_id}${source_file ? ` (${source_file})` : ""}, and linked to it.`] : []);
