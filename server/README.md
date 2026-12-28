@@ -68,6 +68,27 @@ The hosted connector plus skills for character sets, tilesets and Godot import
 
 Or just the hosted connector, no key: `claude mcp add --transport http voidless https://mcp.voidless.dev/mcp`
 
+### Tool profiles
+
+To keep your agent's tool list compact and focused on one workflow, pass `?profile=<name>` on `/mcp` or `/free` (or send header `X-Voidless-Profile: <name>`), or pass `--profile <name>` / `VOIDLESS_MCP_PROFILE=<name>` to the local stdio server. Excluded tools are not registered on that connection and cannot be called. Omitting the profile (or passing `all` / `full`) keeps every tool enabled.
+
+Example hosted URL:
+
+```
+https://mcp.voidless.dev/mcp?profile=pixel
+```
+
+| Profile | Tools | Focus |
+| --- | :---: | --- |
+| `all` (default) | 60 (39 studio + 21 free) | Full Voidless studio + free tools |
+| `core` | 12 | Library, balance, Monarch options, image/edit/animate, SFX, music, 3D |
+| `pixel` | 14 | 2D pixel sprites, edits, pixelate, cleanup, animate, rotate, slice/pack, palette swap |
+| `godot` | 13–14 | Library, image/animate/rotate, 3D gen/rig/animate (plus `render_3d_sprites` when enabled), pack, Godot `.tres` export |
+| `3d` | 11–12 | 3D generation, upload, rig, animate, presets, stylized 3D, sprite stacks (plus `render_3d_sprites` when enabled) |
+| `audio` | 7 | Library, balance, AI SFX/music, free procedural SFX/music |
+
+Unknown profile names return HTTP `400` (`invalid_profile`) with `valid_profiles` (or exit non-zero on stdio).
+
 ## Tools
 
 **Your library** (free, read-only)

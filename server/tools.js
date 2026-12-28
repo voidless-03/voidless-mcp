@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { Agent, setGlobalDispatcher } from "undici";
+import { resolveProfile } from "./profiles.js";
 
 /**
  * generate_image's style image as the API takes it. A key or URL goes as `styleFile` (the server checks
@@ -709,7 +710,12 @@ export function plainHttpError(status) {
 
 // `fetchFile` loads a stored file's URL (inlineImage, fetchPng). A stored value can be a full URL, so the
 // hosted server passes a fetch that only reaches public addresses (free/netguard.js publicFetch).
-export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile = (...args) => fetch(...args) } = {}) {
+export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile = (...args) => fetch(...args), profile = null } = {}) {
+  const resolvedProfile = resolveProfile(profile);
+  if (!resolvedProfile.ok) {
+    throw new Error(resolvedProfile.message);
+  }
+  const allowedTools = resolvedProfile.tools;
   const CLIENT = `mcp/${VERSION} (${transport})`;
   async function api(method, path, body, headers = {}) {
     const res = await fetch(`${BASE_URL}/api${path}`, {
@@ -1251,6 +1257,15 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
     "download from voidless.dev), call get_image_data: it returns the image, or an animation as a sprite strip, as a " +
     "data URI you can paste in. Do not ask the user to download and attach files.";
   const server = new McpServer({ name: "voidless", version: VERSION }, { instructions: INSTRUCTIONS });
+  if (allowedTools) {
+    const origTool = server.tool.bind(server);
+    server.tool = (name, ...args) => {
+      if (!allowedTools.has(name)) {
+        return { update() { return this; }, remove() {}, enable() {}, disable() {} };
+      }
+      return origTool(name, ...args);
+    };
+  }
 
   // Tool annotations (MCP ToolAnnotations). Generation tools create something new in the caller's
   // Voidless library and spend credits: none deletes or overwrites (edits append new frames; the

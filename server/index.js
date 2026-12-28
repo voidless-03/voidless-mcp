@@ -22,6 +22,31 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
 import { createVoidlessServer, VERSION } from "./tools.js";
+import { resolveProfile } from "./profiles.js";
+
+function readProfileArg(argv, env) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--profile") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("-")) {
+        return "__missing__";
+      }
+      return next;
+    }
+    if (a.startsWith("--profile=")) {
+      return a.slice("--profile=".length) || "__missing__";
+    }
+  }
+  return env.VOIDLESS_MCP_PROFILE ?? null;
+}
+
+const requestedProfile = readProfileArg(process.argv.slice(2), process.env);
+const PROFILE = resolveProfile(requestedProfile);
+if (!PROFILE.ok) {
+  console.error(`[voidless-mcp] ${PROFILE.message}`);
+  process.exit(1);
+}
 
 const API_KEY = process.env.VOIDLESS_API_KEY || "";
 // Without a key the server still starts and lists its tools (so directories and inspectors such as
@@ -39,7 +64,7 @@ const API_URL = (process.env.VOIDLESS_API_URL || "https://api.voidless.dev").rep
 const NON_PROD_API = !/^https:\/\/api\.voidless\.dev$/.test(API_URL);
 const LOCAL_FREE = NON_PROD_API && !process.env.VOIDLESS_MCP_URL;
 
-const server = createVoidlessServer(API_KEY, "stdio");
+const server = createVoidlessServer(API_KEY, "stdio", { profile: PROFILE.name });
 
 if (LOCAL_FREE) {
   try {
@@ -51,6 +76,7 @@ if (LOCAL_FREE) {
       client: "stdio-local",
       localFiles: true,                      // export_godot_spriteframes out_dir writes into the project
       capture: () => {},                     // no usage events from a dev stack
+      profile: PROFILE.name,
       library: makeLibrary({ apiUrl: API_URL, auth: { apiKey: API_KEY } }),
       describe: makeDescriber({ apiUrl: API_URL, apiKey: API_KEY }),   // model "free" prompts are read by that stack's Strapi
     });
@@ -66,15 +92,23 @@ await server.connect(new StdioServerTransport());
 // listing arrives (the client is told the tool list changed). Generic on purpose: whatever the hosted
 // server marks as free ("voidless/free" in _meta) is forwarded, so new free tools need no release here.
 if (!LOCAL_FREE) try {
+  const remoteUrl = new URL(REMOTE_URL);
+  if (PROFILE.name !== "all" && !remoteUrl.searchParams.has("profile")) {
+    remoteUrl.searchParams.set("profile", PROFILE.name);
+  }
   const remote = new Client({ name: "voidless-mcp-local", version: VERSION });
-  await remote.connect(new StreamableHTTPClientTransport(new URL(REMOTE_URL), {
-    requestInit: { headers: { Authorization: `Bearer ${API_KEY}`, "X-Voidless-Client": `mcp/${VERSION} (stdio)` } },
+  const headers = { Authorization: `Bearer ${API_KEY}`, "X-Voidless-Client": `mcp/${VERSION} (stdio)` };
+  if (PROFILE.name !== "all") headers["X-Voidless-Profile"] = PROFILE.name;
+  await remote.connect(new StreamableHTTPClientTransport(remoteUrl, {
+    requestInit: { headers },
   }));
   // generate_image's model "free" is drawn by the hosted server too (procedural, no credits).
   // The remote tool takes model free's picture as referenceImage (Dec 1 2026).
-  server.voidlessFreeImage = ({ image, ...args }) => remote.callTool({ name: "generate_image", arguments: { ...args, ...(image ? { referenceImage: image } : {}) } }, undefined, { timeout: 180_000 });
+  if (!PROFILE.tools || PROFILE.tools.has("generate_image")) {
+    server.voidlessFreeImage = ({ image, ...args }) => remote.callTool({ name: "generate_image", arguments: { ...args, ...(image ? { referenceImage: image } : {}) } }, undefined, { timeout: 180_000 });
+  }
   const { tools } = await remote.listTools();
-  for (const t of tools.filter((t) => t._meta?.["voidless/free"])) {
+  for (const t of tools.filter((t) => t._meta?.["voidless/free"] && (!PROFILE.tools || PROFILE.tools.has(t.name)))) {
     if (server._registeredTools?.[t.name]) continue;
     server.registerTool(t.name, {
       title: t.title || t.annotations?.title,
