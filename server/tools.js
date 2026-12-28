@@ -199,16 +199,15 @@ export const FREE_KINDS = ["items", "character", "props", "animals", "tiles", "c
   "creatures3d"];
 export const freeOptions = z
   .object({
-    kind: z.enum(FREE_KINDS).optional().describe("Generator kind (optional; inferred from prompt/type)"),
-    mode: z.enum(["2d", "3d"]).optional().describe("'2d' pixel art (default) or '3d' voxel GLB + sprite stack"),
-    save: z.boolean().optional().describe("Also save the result to the library (free, private)"),
+    kind: z.enum(FREE_KINDS).optional().describe("Kind (inferred if omitted)"),
+    mode: z.enum(["2d", "3d"]).optional().describe("'2d' pixel art or '3d' voxel"),
+    save: z.boolean().optional().describe("Save to library"),
+    qa_sheet: z.boolean().optional().describe("Add QA sheet PNG + defect report"),
   })
   .passthrough()
   .optional()
   .describe(
-    "Only with model 'free' (Voidless Monarch, 0 credits). Every option is optional and read from the prompt; " +
-      "pass extra Monarch keys (style, palette, view, animations, directions, size, morph, etc.) here. " +
-      "Call get_monarch_options or read resource voidless://monarch/options for the full option reference."
+    "Model 'free' (Monarch, 0 credits) options (style, palette, view, animations, size, morph, etc.). Full ref: get_monarch_options / voidless://monarch/options."
   );
 
 // Full Voidless Monarch (model 'free') options documentation — served on demand by get_monarch_options
@@ -375,12 +374,15 @@ const MONARCH_OPTIONS_DOCS = {
     "save": {
       "description": "Also save the result to the library (free, private)"
     },
+    "qa_sheet": {
+      "description": "Append 1 diagnostic QA sheet PNG (zoom, 1x vs 32px human, light, night, silhouette, frames strip) plus stray-pixel, edge-clip, alpha-fringe and loop-jump warnings as qa_report.json. Never sent to the generator service."
+    },
     "morph": {
       "description": "Any kind, 2D and 3D: the composition (read from the prompt when left out: \"lizard man\", \"lizard car\", \"fire horse\", \"potion with a lizard face\", \"centaur archer\"). { themes: [concepts, the first strongest: any animal or creature species (lizard, wolf, owl, shark, octopus, spider…), a material (stone, ice, crystal, gold, wood, slime, bone, robot, ghost, lava…), an element (fire, lightning, poison, holy, shadow, arcane) or a style (pirate, steampunk, scifi, candy, royal, viking, spooky, cute…)], body: humanoid | centaur | naga | merfolk | arachne (a person's upper body on a horse, a coil, a fish's tail or a spider), lower: the taur's lower species, head: a species whose head a being has, face: a species whose face goes on a thing, tail, wings (feather, bat, dragon, insect), horns (bull, ram, goat, antlers, demon, unicorn), ears, arms (wings, tentacles, claws), legs (digitigrade, hooves, talons, paws), back (shell, spikes, fins), hat (tricorn, top-hat, crown, wizard-hat…), colors: [main, accent], strength 0.2-1 }. Named hybrids are presets: lizardfolk, kobold, dragonborn, minotaur, centaur, satyr, harpy, birdfolk, catfolk, werewolf, merfolk, naga, arachne, griffin, chimera, pegasus, jackalope, owlbear. Copyrighted characters are never made: their names are dropped and the reply says so."
     }
   }
 };
-const MONARCH_SHARED_FIELDS = new Set(["kind", "mode", "morph", "outline", "palette", "save", "scale", "seed", "size", "style", "types"]);
+const MONARCH_SHARED_FIELDS = new Set(["kind", "mode", "morph", "outline", "palette", "qa_sheet", "save", "scale", "seed", "size", "style", "types"]);
 const MONARCH_KIND_FIELDS = {"items": ["count", "category", "element", "rarity", "color"], "props": ["count", "biome", "theme", "lit", "open", "color", "trunk_color", "fruit_color", "state", "growth"], "character": ["species", "view", "animations", "directions", "heldColor"], "animals": ["animations", "directions"], "creatures": ["animations", "directions"], "tiles": ["theme", "view"], "effects": [], "ui": ["rarity"], "buildings": ["count", "theme", "lit", "open", "view"], "vehicles": ["view", "animations", "directions"], "backgrounds": [], "planets": [], "liquids": [], "items3d": ["directions"], "props3d": ["directions"], "buildings3d": ["directions"], "vehicles3d": ["directions"], "character3d": ["directions"], "animals3d": ["directions"], "creatures3d": ["directions"]};
 
 /**
@@ -1716,9 +1718,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "get_monarch_options",
-    "Get the full Voidless Monarch (generate_image model 'free') options reference — kinds, 2D/3D modes, " +
-      "animations, directions, styles, palettes, species, morph hybrids and canvas rules. Pass an optional " +
-      "kind to narrow the guide. Free and read-only.",
+    "Full Voidless Monarch (model 'free') options reference — kinds, 2D/3D modes, animations, palettes, morph, and qa_sheet. Pass kind to filter. Free.",
     {
       kind: z.enum(FREE_KINDS).optional().describe("Optional Monarch kind to filter the reference"),
     },
