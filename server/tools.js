@@ -2584,7 +2584,7 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       prompt: z.string().default("").describe("Model description (required without image_id)"),
       image_id: z.number().int().optional().describe("Source image asset ID (links output)"),
       source_file: z.string().optional().describe("Image key within image_id (default: base)"),
-      type: z.enum(["object", "character"]).optional().describe("'character' = T-posed (default 'object')"),
+      type: z.enum(["object", "character"]).optional().describe("character (T-pose) or object; auto if omitted"),
       style: z.string().default("low-poly").describe("low-poly, blocky, claymation, origami, hand-painted, or toy"),
       mode: z.enum(["game", "lq", "hq"]).default("game").describe("game (45 cr), lq (5 cr); hq = alias for game"),
       bodyType: z.enum(["humanoid", "quadruped"]).optional().describe("Character body plan"),
@@ -2598,11 +2598,13 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
       const fromImage = Number.isInteger(image_id);
       if (!fromImage && !prompt) throw new Error("Give a prompt, or image_id to build the model from one of your images.");
       if (source_file && !fromImage) throw new Error("source_file picks a picture of image_id's asset: give image_id too.");
-      // With an image the server reads its type and body plan unless they are given (helpers in model.js).
-      const kind = type || (fromImage ? undefined : "object");
+      // Leave omitted type undefined so Strapi auto-detects character vs object (and T-poses humanoids).
+      const kind = type;
       const options = {
-        ...(kind === "character" ? { pose: "tpose", bodyType: bodyType || "humanoid" } : {}),
-        ...(kind !== "character" && fromImage && bodyType ? { bodyType } : {}),
+        ...(kind === "character"
+          ? { ...(bodyType === "quadruped" ? {} : { pose: "tpose" }), bodyType: bodyType || "humanoid" }
+          : {}),
+        ...(kind !== "character" && bodyType ? { bodyType } : {}),
         ...(palette && palette !== "none" ? { palette: paletteIdOf(palette) } : {}),
       };
       const body = {
