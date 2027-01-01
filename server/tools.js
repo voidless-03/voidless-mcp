@@ -692,7 +692,7 @@ export function accountBalanceText(user = {}) {
   }
 
   if (credits !== null && credits < 100) {
-    lines.push("Low balance — top up from CA$5 or get 2,500 cr/mo with Voidless+ Monthly (CA$19/mo) at https://voidless.dev/pricing");
+    lines.push("Low balance — top up from CA$5 at https://voidless.dev/pricing or get 2,500 cr/mo with Voidless+ Monthly (CA$19/mo) at https://voidless.dev/pricing?plan=monthly");
   }
   lines.push('Free tools: Voidless Monarch (generate_image with model: "free") and the free sprite/audio utilities cost 0 credits.');
   return lines.join("\n");
@@ -745,7 +745,8 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
         (res.status === 402 || /not enough credits|out of credits|insufficient credits/i.test(msg)) &&
         !/voidless\.dev\/pricing/i.test(msg)
       ) {
-        msg += " Top up from CA$5 or get 2,500 cr/mo with Voidless+ Monthly (CA$19/mo) at https://voidless.dev/pricing.";
+        msg += " Top up from CA$5: https://voidless.dev/pricing?buy=25 or get 2,500 rollover credits a month with Voidless+ Monthly (CA$19/mo): " +
+          "https://voidless.dev/pricing?plan=monthly . A first purchase of CA$10 or more, or the first month, gets bonus credits within 24 hours of opening that page.";
       }
       throw new Error(`Voidless API error (${res.status}): ${msg}`);
     }
