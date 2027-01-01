@@ -2090,12 +2090,12 @@ export function createVoidlessServer(API_KEY, transport = "stdio", { fetchFile =
 
   server.tool(
     "rotate_sprite",
-    "Generate an 8-way rotation set from a sprite (best from side profile). 20 credits (voidless-image: 1 credit).",
+    "Generate an 8-way rotation set from a sprite (best from side profile). 20 credits (voidless-image: 1 credit, softer).",
     {
       id: assetId,
       referenceFile,
       frameId,
-      model: z.enum(["gpt-image-2.5", "voidless-image"]).default("gpt-image-2.5").describe("gpt-image-2.5 (20 cr) or voidless-image (1 cr)"),
+      model: z.enum(["gpt-image-2.5", "voidless-image"]).default("gpt-image-2.5").describe("gpt-image-2.5 = Voidless Image HQ (20 cr) or voidless-image (1 cr, softer)"),
     },
     writeTool("Rotate sprite (8-way)"),
     tool(async (args) => framesResult(await apiPost("/generate/image-rotations", args), args.id, "8-way rotation"))
